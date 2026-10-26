@@ -10,11 +10,13 @@ import (
 
 	"github.com/prof18/sigillum/internal/caption"
 	"github.com/prof18/sigillum/internal/config"
+	"github.com/prof18/sigillum/internal/gitfp"
 	"github.com/prof18/sigillum/internal/lockfile"
 	"github.com/prof18/sigillum/internal/logfile"
 	"github.com/prof18/sigillum/internal/media"
 	"github.com/prof18/sigillum/internal/project"
 	"github.com/prof18/sigillum/internal/proof"
+	"github.com/prof18/sigillum/internal/session"
 	"github.com/prof18/sigillum/internal/transport"
 )
 
@@ -91,6 +93,11 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 		Summary: in.summary, Project: info.Name, Branch: info.Branch, SHA: info.SHA, Dirty: info.Dirty,
 		BuiltAt: in.builtAt, Agent: in.agent, SessionID: in.session, ProofID: rec.ID,
 	})
+	// Fingerprint before uploading, so edits made during the upload stay uncleared.
+	fp, fpErr := gitfp.Compute(ctx, d.Runner, info.Root)
+	if fpErr != nil {
+		logfile.Event(d.Paths.Log(), d.Now(), "send-fingerprint", "project", info.Name, "error", fpErr.Error())
+	}
 	res, sendErr := sender.Send(ctx, thread, files, text)
 	rec.MessageIDs = res.MessageIDs
 	rec.SentAt = d.Now()
@@ -106,6 +113,11 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 		"backend", cfg.Backend, "files", strconv.Itoa(len(files)), "partial", strconv.FormatBool(rec.Partial))
 	if sendErr != nil {
 		return fmt.Errorf("sent partially: %w", sendErr)
+	}
+	if fpErr == nil {
+		if err := session.ClearRepo(d.Paths, info.Root, fp, rec.ID); err != nil {
+			logfile.Event(d.Paths.Log(), d.Now(), "send-clear", "project", info.Name, "error", err.Error())
+		}
 	}
 	_, err = fmt.Fprintf(d.Stdout, "sent %s to %s\n", rec.ID, info.Name)
 	return err

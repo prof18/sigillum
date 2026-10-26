@@ -37,4 +37,8 @@ internal/transport/  Sender: Bot API (hermes and telegram backends) and exec
 internal/capture/    screenshots and recordings: ios, android, web, desktop (helper app), detached recorder
 helper/              SwiftPM package for SigillumCapture.app (ScreenCaptureKit)
 internal/memory/     per-repo memory of the captures that worked
+internal/gitfp/      working-tree fingerprint (git tree id through a temp index)
+internal/session/    enforcement state: session baselines and blocks, repo clears
+internal/hook/       stop decision, block reason, hook stdin parsing
+integrations/        files installed into agents (Pi extension), embedded
 ```

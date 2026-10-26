@@ -25,12 +25,9 @@ func Resolve(ctx context.Context, r execx.Runner, dir string) (Info, error) {
 		out, _, err := r.Run(ctx, nil, "", "git", append([]string{"-C", dir}, args...)...)
 		return strings.TrimSpace(string(out)), err
 	}
-	root, err := git("rev-parse", "--show-toplevel")
-	if err != nil || root == "" {
-		return Info{}, ErrNotRepo
-	}
-	if resolved, err := filepath.EvalSymlinks(root); err == nil {
-		root = resolved
+	root, err := Root(ctx, r, dir)
+	if err != nil {
+		return Info{}, err
 	}
 	info := Info{Root: root, Name: filepath.Base(root)}
 	info.Branch, _ = git("rev-parse", "--abbrev-ref", "HEAD")
@@ -42,6 +39,20 @@ func Resolve(ctx context.Context, r execx.Runner, dir string) (Info, error) {
 	}
 	info.Dirty = status != ""
 	return info, nil
+}
+
+// Root returns the top level of the repository containing dir, with symlinks
+// resolved.
+func Root(ctx context.Context, r execx.Runner, dir string) (string, error) {
+	out, _, err := r.Run(ctx, nil, "", "git", "-C", dir, "rev-parse", "--show-toplevel")
+	root := strings.TrimSpace(string(out))
+	if err != nil || root == "" {
+		return "", ErrNotRepo
+	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	return root, nil
 }
 
 // TopicName turns a project name into a Telegram topic name: ':' would split a

@@ -1,0 +1,178 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/prof18/sigillum/internal/config"
+	"github.com/prof18/sigillum/internal/gitfp"
+	"github.com/prof18/sigillum/internal/hook"
+	"github.com/prof18/sigillum/internal/logfile"
+	"github.com/prof18/sigillum/internal/memory"
+	"github.com/prof18/sigillum/internal/project"
+	"github.com/prof18/sigillum/internal/session"
+)
+
+// hookDeadline keeps a hook under the agents' 15 s hook timeout, so it always
+// answers instead of being killed.
+const hookDeadline = 12 * time.Second
+
+func newHook(d Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "hook",
+		Short: "Agent hooks: record the session baseline and require proof before stopping",
+	}
+	cmd.AddCommand(newHookEvent(d, "session-start"), newHookEvent(d, "stop"))
+	return cmd
+}
+
+// newHookEvent builds one hook. A hook must never trap the agent: every error,
+// even a bad flag, is logged and answered with "allow", and the exit code is 0.
+func newHookEvent(d Deps, event string) *cobra.Command {
+	var agent, sessionID, cwd string
+	answer := func(reason string) {
+		// SessionStart stdout becomes agent context, so session-start prints
+		// nothing; Codex needs JSON on stdout from Stop.
+		if event != "stop" {
+			return
+		}
+		out := []byte("{}")
+		if reason != "" {
+			out, _ = json.Marshal(map[string]string{"decision": "block", "reason": reason})
+		}
+		_, _ = fmt.Fprintf(d.Stdout, "%s\n", out)
+	}
+	cmd := &cobra.Command{
+		Use:                event,
+		Short:              "Run the " + event + " hook for an agent",
+		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			reason, err := runHook(cmd.Context(), d, event, agent, sessionID, cwd)
+			if err != nil {
+				logfile.Event(d.Paths.Log(), d.Now(), "hook-error", "event", event, "agent", agent, "error", err.Error())
+			}
+			answer(reason)
+			return nil
+		},
+	}
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		logfile.Event(d.Paths.Log(), d.Now(), "hook-error", "event", event, "error", err.Error())
+		answer("")
+		return nil
+	})
+	f := cmd.Flags()
+	f.StringVar(&agent, "agent", "", "claude, codex or pi")
+	f.StringVar(&sessionID, "session-id", "", "session id (overrides stdin)")
+	f.StringVar(&cwd, "cwd", "", "working directory (overrides stdin)")
+	return cmd
+}
+
+// runHook returns the block reason, or "" to allow.
+func runHook(ctx context.Context, d Deps, event, agent, sessionID, cwd string) (string, error) {
+	switch agent {
+	case "claude", "codex", "pi":
+	default:
+		return "", fmt.Errorf("unknown agent %q", agent)
+	}
+	ctx, cancel := context.WithTimeout(ctx, hookDeadline)
+	defer cancel()
+
+	payload, err := hook.Parse(hookStdin(d.Stdin))
+	if err != nil {
+		return "", fmt.Errorf("hook input: %w", err)
+	}
+	if sessionID == "" {
+		sessionID = payload.ID()
+	}
+	if cwd == "" {
+		cwd = payload.CWD
+	}
+	if cwd == "" {
+		cwd = "."
+	}
+	root, err := project.Root(ctx, d.Runner, cwd)
+	if err != nil {
+		return "", nil // not a repository: nothing to enforce
+	}
+	if !enabled(d, root) {
+		return "", nil
+	}
+	fp, err := gitfp.Compute(ctx, d.Runner, root)
+	if err != nil {
+		return "", err
+	}
+
+	var reason string
+	err = session.LockSession(d.Paths, agent, sessionID, func() error {
+		s, has, err := session.LoadSession(d.Paths, agent, sessionID)
+		if err != nil {
+			return err
+		}
+		if event == "session-start" {
+			// Claude Code also fires SessionStart on resume, /clear and
+			// compaction, and Pi on reload: keep the task's first baseline.
+			if has {
+				return nil
+			}
+			return session.SaveSession(d.Paths, session.Session{Agent: agent, SessionID: sessionID, Root: root, Baseline: fp})
+		}
+		repo, err := session.LoadRepo(d.Paths, root)
+		if err != nil {
+			return err
+		}
+		dec := hook.Decide(hook.Input{
+			Enabled: true, Agent: agent, SessionID: sessionID, Root: root, FP: fp,
+			Session: s, HasSession: has, Repo: repo, MemoryLine: memory.Line(d.Paths, root),
+		})
+		if dec.Save {
+			if err := session.SaveSession(d.Paths, dec.Session); err != nil {
+				return err
+			}
+		}
+		switch {
+		case dec.Block:
+			reason = dec.Reason
+			logfile.Event(d.Paths.Log(), d.Now(), "hook-block", "agent", agent, "session", sessionID, "root", root, "fp", fp)
+		case dec.Unanswered:
+			logfile.Event(d.Paths.Log(), d.Now(), "hook-unanswered", "agent", agent, "session", sessionID, "root", root, "fp", fp)
+		}
+		return nil
+	})
+	return reason, err
+}
+
+// enabled reads the config without validating it, so an unfinished config
+// never breaks a hook; an unparseable one counts as defaults.
+func enabled(d Deps, root string) bool {
+	cfg, err := config.Load(d.Paths)
+	if err != nil {
+		logfile.Event(d.Paths.Log(), d.Now(), "hook-config", "error", err.Error())
+		return true
+	}
+	for _, p := range cfg.DisabledProjects {
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			p = resolved
+		}
+		if filepath.Clean(p) == root {
+			return false
+		}
+	}
+	return true
+}
+
+// hookStdin skips a terminal, so running a hook by hand does not wait for input.
+func hookStdin(r io.Reader) io.Reader {
+	if f, ok := r.(*os.File); ok {
+		if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			return nil
+		}
+	}
+	return r
+}

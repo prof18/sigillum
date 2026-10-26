@@ -61,7 +61,7 @@ func NewRoot(d Deps) *cobra.Command {
 	root.SetOut(d.Stdout)
 	root.SetErr(d.Stderr)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
-	root.AddCommand(newVersion(d), newSend(d), newCapture(d), newRecord(d))
+	root.AddCommand(newVersion(d), newSend(d), newCapture(d), newRecord(d), newHook(d), newSkip(d))
 	return root
 }
 
