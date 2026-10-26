@@ -1,0 +1,21 @@
+# Rendered by script/release.sh, which fills in the url and sha256.
+class Sigillum < Formula
+  desc "Sends visual proof of coding-agent UI work to Telegram and routes replies back"
+  homepage "https://github.com/prof18/sigillum"
+  url "@URL@"
+  sha256 "@SHA256@"
+  license "MIT"
+
+  depends_on macos: :sequoia
+  depends_on "ffmpeg"
+
+  def install
+    bin.install "bin/sigillum"
+    # sigillum looks for the helper in ../libexec next to its real binary.
+    libexec.install "libexec/SigillumCapture.app"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/sigillum version")
+  end
+end

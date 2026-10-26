@@ -2,7 +2,74 @@
 
 sigillum makes coding agents (Claude Code, Codex, Pi) send visual proof of what they built. When a task changes something a user can see, the agent captures the real running app (a screenshot or a short mp4) and sends it to a Telegram topic for that project. You approve with a word or a 👍 reaction, or reply with feedback (text, an annotated photo, a voice note), and the reply reaches the same agent session.
 
-Status: early development.
+Status: early development, macOS only.
+
+## How it works
+
+```text
+agent finishes a task
+  └─ stop hook (sigillum hook stop): files changed and no proof yet? → block with instructions
+       └─ agent builds and runs the app
+            └─ sigillum capture / record  (iOS simulator, Android device, web page, macOS window)
+                 └─ sigillum send  → Telegram topic "<project>" (one topic per repository)
+                      └─ you reply: "ok", 👍, an annotated photo, a voice note
+                           └─ Hermes plugin or sigillum listen → inbox (~/.local/state/sigillum/inbox)
+                                └─ sigillum wait → APPROVED | FEEDBACK … | NO_FEEDBACK
+```
+
+If the change is not visible (a refactor, tests, docs), the agent runs `sigillum skip "<reason>"` instead, and the hook lets it finish.
+
+## Install
+
+With Homebrew:
+
+```sh
+brew install prof18/tap/sigillum
+```
+
+From source (Go 1.26 or later), then build the desktop capture helper from a checkout:
+
+```sh
+go install github.com/prof18/sigillum/cmd/sigillum@latest
+script/build-helper.sh
+```
+
+## Requirements
+
+- macOS 15 (Sequoia) or later.
+- `ffmpeg` (video conversion and encoding).
+- Google Chrome for web captures.
+- Xcode's `simctl` for the iOS simulator and `adb` for Android devices, when you capture those.
+
+## Configuration
+
+Copy [`config.example.toml`](config.example.toml) to `~/.config/sigillum/config.toml` (or point `$SIGILLUM_CONFIG` at another file) and fill in your own ids. State lives in `~/.local/state/sigillum` (or `$SIGILLUM_STATE_DIR`).
+
+Pick a backend:
+
+- **hermes** (default): you already run a [Hermes](https://github.com/NousResearch/hermes-agent) gateway with a Telegram bot. sigillum sends through the Bot API with that bot's token, read from the macOS Keychain:
+
+  ```sh
+  security add-generic-password -s sigillum-hermes-bot -a sigillum -w
+  ```
+
+  Set `hermes.chat_id` to your private chat with the bot, `hermes.token_keychain = "sigillum-hermes-bot"`, then run `sigillum install hermes` and restart the gateway. The `sigillum-inbox` plugin takes every reply in a proof topic, so Hermes never answers there; everything else reaches Hermes as before. Reactions count only in a private chat whose id is in `allowed_user_ids`.
+- **telegram**: a bot of your own, used only by sigillum (two clients cannot poll one bot). Put the token in `$SIGILLUM_TELEGRAM_TOKEN`, a Keychain item (`telegram.token_keychain`) or a mode-600 file (`telegram.token_file`), set `telegram.chat_id`, and run `sigillum install listener`, then the `launchctl bootstrap` line it prints, to keep `sigillum listen` running as a LaunchAgent. launchd does not see your shell's environment, so the listener needs the token in the Keychain or a token file. `stt_command` can transcribe voice notes.
+- **exec**: any command, called once per file with the file, caption and project. Send only; `sigillum wait` prints `NO_REPLY_CHANNEL`.
+
+Topics: sigillum creates one topic per project with `createForumTopic`. Use a group with topics enabled where the bot is an admin allowed to manage topics, or a private chat with a bot that has topics enabled in @BotFather. Only replies from `allowed_user_ids` count.
+
+## Agents
+
+```sh
+sigillum install claude    # Claude Code plugin (skill + hooks), user scope
+sigillum install codex     # hooks in ~/.codex/hooks.json + skill in ~/.agents/skills
+sigillum install pi        # Pi extension + skill in ~/.agents/skills
+sigillum install hermes    # the sigillum-inbox Hermes plugin (hermes backend)
+sigillum install listener  # the sigillum listen LaunchAgent (telegram backend)
+```
+
+Each agent gets the `sigillum` skill, which tells it when proof is needed and how to capture, send and wait. Add a repository root to `disabled_projects` to turn the hooks off there.
 
 ## Desktop capture
 
@@ -25,3 +92,38 @@ sigillum looks for the helper in this order: `helper_app` in the config, `../lib
 Desktop capture needs an unlocked login session. When the screen is locked, ScreenCaptureKit is expected to return a black image; sigillum rejects screenshots that are almost entirely black. If the Mac cannot stay unlocked, render the UI offscreen instead (for example a web build captured with `sigillum capture web`).
 
 Ad-hoc signed development builds are expected to need the Screen Recording grant again after every rebuild, because macOS ties the grant to the code signature. Notarized release builds keep it across updates. Neither behaviour has been verified yet.
+
+## Commands
+
+- `sigillum capture <ios|android|web|desktop>` takes a screenshot; `sigillum capture suggest` prints the captures that worked before in this repository.
+- `sigillum record start <platform>` and `sigillum record stop <platform>` record a video of up to 30 seconds.
+- `sigillum send <files…> --summary "…"` sends screenshots or recordings to the project's topic with a four-line caption (summary, project · branch · commit, build time and agent, proof id).
+- `sigillum wait [PROOF_ID]` waits for the reply to the latest proof and prints `APPROVED`, a `FEEDBACK` block (text, transcripts, `media:` paths) or `NO_FEEDBACK`.
+- `sigillum inbox` prints unread replies to every proof of this repository (`--peek` keeps them unread).
+- `sigillum skip "<reason>"` marks the current changes as not visible to users.
+- `sigillum hook <session-start|stop> --agent <claude|codex|pi>` runs the agent hooks (installed for you).
+- `sigillum install <claude|codex|pi|hermes|listener>` and `sigillum uninstall <…>` wire sigillum in and out.
+- `sigillum listen` polls Telegram for replies (telegram backend).
+- `sigillum version` prints the version.
+
+## Privacy
+
+- sigillum stores proof records, replies (with their photos and voice notes), capture memory and a capped log under `~/.local/state/sigillum`. Read replies are deleted after 30 days; unread replies are kept.
+- Nothing leaves the machine except what you send: media and captions to Telegram (or to your exec command), and Telegram file downloads for replies.
+- Bot tokens are read from the environment, the Keychain or a mode-600 file at the moment they are needed. sigillum never writes or logs them.
+
+## Uninstall
+
+```sh
+sigillum uninstall claude
+sigillum uninstall codex
+sigillum uninstall pi
+sigillum uninstall hermes
+sigillum uninstall listener   # then run the launchctl bootout line it prints
+brew uninstall sigillum
+rm -rf ~/.config/sigillum ~/.local/state/sigillum
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

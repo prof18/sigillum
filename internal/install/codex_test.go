@@ -129,12 +129,12 @@ func TestCodexInstallWithoutFile(t *testing.T) {
 
 func TestCodexQuotesBinaryPath(t *testing.T) {
 	e, _, _ := testEnv(t)
-	e.Bin = "/Users/x/my tools/sigillum"
+	e.Bin = "/opt/my tools/sigillum"
 	if err := Codex(e); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(codexHooks(e))
-	if !strings.Contains(string(data), `'/Users/x/my tools/sigillum' hook stop --agent codex`) {
+	if !strings.Contains(string(data), `'/opt/my tools/sigillum' hook stop --agent codex`) {
 		t.Fatalf("hooks.json:\n%s", data)
 	}
 	if !CodexInstalled(e) {
