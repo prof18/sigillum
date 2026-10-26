@@ -1,0 +1,31 @@
+# sigillum
+
+## What this is
+
+sigillum is a macOS Go CLI with a Swift desktop capture helper. It makes coding agents send screenshots or short recordings of user-visible changes to a per-project Telegram topic, and routes the user's replies back to the agent.
+
+## Gate
+
+- `script/check.sh` is the gate: build, `go test -race`, golangci-lint, the Hermes plugin's Python tests, the helper's Swift tests and gitleaks.
+- Run it before every commit. Never commit on red.
+
+## Public repository
+
+- Every committed file is written as if public. No real chat ids, user ids, tokens, phone numbers, names of private projects, or absolute paths into anyone's home directory in code, tests, docs or fixtures.
+- Tests and docs use the fake values `111111111` (chat id), `222222222` (user id) and `000000:TEST-TOKEN` (bot token). Real values live only in the user's `~/.config/sigillum/config.toml`.
+
+## No real machine in tests
+
+- Every Go test sets `HOME` to `t.TempDir()` through `paths.New`, runs commands through a fake `execx.Runner`, and talks HTTP only to `httptest.Server`.
+- The only real binaries tests may run are `git` (in temp repos), `/bin/sh`, the test binary itself, `/usr/bin/plutil`, the `go` toolchain to build this module's own binary into a temp dir, Chrome in the single web capture test, and `ffmpeg`/`ffprobe` in the single concat-encoding test (each skipped when absent).
+
+## Package map
+
+```
+cmd/sigillum/        main: builds cli.Deps and calls cli.Execute
+internal/cli/        cobra command tree
+internal/config/     TOML load, defaults, validation
+internal/paths/      every on-disk location, derived from HOME and env
+internal/execx/      Runner interface around os/exec (fakeable)
+internal/logfile/    capped rotating log writer and Event lines
+```

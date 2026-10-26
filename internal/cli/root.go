@@ -1,0 +1,85 @@
+// Package cli is sigillum's cobra command tree.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/prof18/sigillum/internal/execx"
+	"github.com/prof18/sigillum/internal/paths"
+)
+
+// Exit codes.
+const (
+	ExitOK    = 0
+	ExitErr   = 1
+	ExitUsage = 2
+)
+
+// version is set at build time with -ldflags "-X github.com/prof18/sigillum/internal/cli.version=…".
+var version = "dev"
+
+// Deps is everything a command touches outside the process, so tests can replace it.
+type Deps struct {
+	Paths  paths.Paths
+	Runner execx.Runner
+	Stdout io.Writer
+	Stderr io.Writer
+	Stdin  io.Reader
+	Now    func() time.Time
+	HTTP   *http.Client
+	Getenv func(string) string
+}
+
+// usageError marks errors that should exit with ExitUsage.
+type usageError struct{ error }
+
+// NewRoot builds the command tree.
+func NewRoot(d Deps) *cobra.Command {
+	root := &cobra.Command{
+		Use:           "sigillum",
+		Short:         "Send visual proof of agent UI work to Telegram and read the replies",
+		SilenceErrors: true,
+		SilenceUsage:  true,
+	}
+	root.SetOut(d.Stdout)
+	root.SetErr(d.Stderr)
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
+	root.AddCommand(newVersion(d))
+	return root
+}
+
+// Execute runs the command line and returns the exit code.
+func Execute(d Deps, args []string) int {
+	root := NewRoot(d)
+	root.SetArgs(args)
+	err := root.ExecuteContext(context.Background())
+	if err == nil {
+		return ExitOK
+	}
+	_, _ = fmt.Fprintf(d.Stderr, "sigillum: %v\n", err)
+	var ue usageError
+	if errors.As(err, &ue) || strings.HasPrefix(err.Error(), "unknown command") {
+		return ExitUsage
+	}
+	return ExitErr
+}
+
+func newVersion(d Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the version",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			_, err := fmt.Fprintf(d.Stdout, "sigillum %s\n", version)
+			return err
+		},
+	}
+}

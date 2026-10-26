@@ -1,0 +1,6 @@
+/bin/
+/dist/
+/helper/.build/
+/helper/build/
+.DS_Store
+__pycache__/

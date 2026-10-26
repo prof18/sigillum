@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake values used in tests and docs"
+regexes = ['''000000:TEST-TOKEN''']

@@ -1,0 +1,143 @@
+// Package config loads sigillum's TOML configuration.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/prof18/sigillum/internal/paths"
+)
+
+// Backends sigillum can send through.
+const (
+	BackendHermes   = "hermes"
+	BackendTelegram = "telegram"
+	BackendExec     = "exec"
+)
+
+// DefaultWait is how long `sigillum wait` waits when wait_timeout is unset.
+const DefaultWait = 30 * time.Minute
+
+// DefaultApprovalWords are compared after trimming and lowercasing.
+var DefaultApprovalWords = []string{"placet", "ok", "👍", "✅", "lgtm", "va bene", "perfetto"}
+
+// Config mirrors config.toml.
+type Config struct {
+	Backend          string            `toml:"backend"`
+	AllowedUserIDs   []int64           `toml:"allowed_user_ids"`
+	ApprovalWordList []string          `toml:"approval_words"`
+	WaitTimeoutText  string            `toml:"wait_timeout"`
+	DisabledProjects []string          `toml:"disabled_projects"`
+	HelperApp        string            `toml:"helper_app"`
+	STTCommand       []string          `toml:"stt_command"`
+	Hermes           Hermes            `toml:"hermes"`
+	Telegram         Telegram          `toml:"telegram"`
+	Exec             Exec              `toml:"exec"`
+	Topics           map[string]string `toml:"topics"`
+
+	// Exists reports whether the config file was found.
+	Exists bool `toml:"-"`
+}
+
+// Hermes configures the hermes backend.
+type Hermes struct {
+	Bin    string `toml:"bin"`
+	ChatID string `toml:"chat_id"`
+}
+
+// Telegram configures the telegram backend.
+type Telegram struct {
+	TokenEnv  string `toml:"token_env"`
+	TokenFile string `toml:"token_file"`
+	ChatID    string `toml:"chat_id"`
+}
+
+// Exec configures the exec backend.
+type Exec struct {
+	Command []string `toml:"command"`
+}
+
+// Load reads the config file, or returns defaults when it does not exist. It
+// never validates: only commands that talk to a backend call Validate.
+func Load(p paths.Paths) (Config, error) {
+	cfg := Config{}
+	data, err := os.ReadFile(p.Config)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return cfg, fmt.Errorf("read config %s: %w", p.Config, err)
+	default:
+		if err := toml.Unmarshal(data, &cfg); err != nil {
+			return Config{}, fmt.Errorf("parse config %s: %w", p.Config, err)
+		}
+		cfg.Exists = true
+	}
+	if cfg.Backend == "" {
+		cfg.Backend = BackendHermes
+	}
+	if cfg.Hermes.Bin == "" {
+		cfg.Hermes.Bin = "hermes"
+	}
+	if cfg.Telegram.TokenEnv == "" {
+		cfg.Telegram.TokenEnv = "SIGILLUM_TELEGRAM_TOKEN"
+	}
+	if cfg.Topics == nil {
+		cfg.Topics = map[string]string{}
+	}
+	return cfg, nil
+}
+
+// Validate checks the settings the selected backend needs.
+func (c Config) Validate() error {
+	switch c.Backend {
+	case BackendHermes:
+		if c.Hermes.ChatID == "" {
+			return errors.New("config: hermes.chat_id is required for backend \"hermes\"")
+		}
+	case BackendTelegram:
+		if c.Telegram.ChatID == "" {
+			return errors.New("config: telegram.chat_id is required for backend \"telegram\"")
+		}
+		if c.Telegram.TokenFile != "" && !filepath.IsAbs(c.Telegram.TokenFile) {
+			return errors.New("config: telegram.token_file must be an absolute path")
+		}
+	case BackendExec:
+		if len(c.Exec.Command) == 0 {
+			return errors.New("config: exec.command is required for backend \"exec\"")
+		}
+	default:
+		return fmt.Errorf("config: backend must be hermes, telegram or exec, got %q", c.Backend)
+	}
+	if c.Backend != BackendExec && len(c.AllowedUserIDs) == 0 {
+		return errors.New("config: allowed_user_ids must list your Telegram user id, or every reply is dropped")
+	}
+	if _, err := c.WaitTimeout(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// WaitTimeout parses wait_timeout, defaulting to DefaultWait.
+func (c Config) WaitTimeout() (time.Duration, error) {
+	if c.WaitTimeoutText == "" {
+		return DefaultWait, nil
+	}
+	d, err := time.ParseDuration(c.WaitTimeoutText)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("config: wait_timeout must be a positive duration like \"30m\", got %q", c.WaitTimeoutText)
+	}
+	return d, nil
+}
+
+// ApprovalWords returns the configured words, or DefaultApprovalWords.
+func (c Config) ApprovalWords() []string {
+	if len(c.ApprovalWordList) == 0 {
+		return DefaultApprovalWords
+	}
+	return c.ApprovalWordList
+}

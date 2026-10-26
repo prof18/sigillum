@@ -1,0 +1,48 @@
+# sigillum configuration. Copy to ~/.config/sigillum/config.toml and edit.
+# Every id below is a placeholder; put your real values only in your own copy.
+
+# How proof is sent: "hermes" (through an existing Hermes gateway),
+# "telegram" (your own bot) or "exec" (any command, send only).
+backend = "hermes"
+
+# Telegram user ids whose replies and reactions count. In a private chat with
+# the bot, your chat id is your user id.
+allowed_user_ids = [222222222]
+
+# Words that approve a proof (compared after trimming and lowercasing).
+# Leave empty for the defaults: placet, ok, 👍, ✅, lgtm, va bene, perfetto.
+approval_words = []
+
+# How long `sigillum wait` waits for a reply.
+wait_timeout = "30m"
+
+# Absolute repository roots where the agent hooks never ask for proof.
+disabled_projects = []
+
+# Optional path to SigillumCapture.app, the desktop capture helper.
+helper_app = ""
+
+# Telegram backend only: a command that prints a transcript of a voice note.
+# "{file}" is replaced with the audio file path. Leave empty to skip.
+stt_command = []
+
+[hermes]
+# The hermes CLI to run.
+bin = "hermes"
+# The chat with the Hermes bot.
+chat_id = "111111111"
+
+[telegram]
+# Environment variable holding the bot token.
+token_env = "SIGILLUM_TELEGRAM_TOKEN"
+# Or an absolute path to a mode-600 file holding the token (for the listener LaunchAgent).
+token_file = ""
+# The chat (a private chat or a group with topics) that receives proof.
+chat_id = "111111111"
+
+[exec]
+# Run once per file; "{file}", "{caption}" and "{project}" are replaced in each argument.
+command = ["/path/to/script", "{file}", "{caption}", "{project}"]
+
+[topics]
+# Written by sigillum: project name = Telegram topic (thread) id.
