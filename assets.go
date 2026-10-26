@@ -15,3 +15,13 @@ var Skill []byte
 //
 //go:embed integrations/pi/sigillum.ts
 var PiExtension []byte
+
+// HermesPluginYAML is the manifest of the sigillum-inbox Hermes plugin.
+//
+//go:embed integrations/hermes/sigillum-inbox/plugin.yaml
+var HermesPluginYAML []byte
+
+// HermesPluginInit is the code of the sigillum-inbox Hermes plugin.
+//
+//go:embed integrations/hermes/sigillum-inbox/__init__.py
+var HermesPluginInit []byte

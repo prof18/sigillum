@@ -1,0 +1,4 @@
+name: sigillum-inbox
+version: "0.1"
+description: Routes replies in sigillum proof topics to the sigillum inbox, so Hermes never answers there
+author: prof18

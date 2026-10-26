@@ -7,11 +7,12 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/install"
 )
 
 func newInstall(d Deps) *cobra.Command {
-	cmd := &cobra.Command{Use: "install", Short: "Wire sigillum into an agent: claude, codex or pi", RunE: unknownAgent}
+	cmd := &cobra.Command{Use: "install", Short: "Wire sigillum into an agent (claude, codex, pi) or Hermes", RunE: unknownAgent}
 	var source string
 	claude := &cobra.Command{
 		Use:   "claude",
@@ -25,16 +26,18 @@ func newInstall(d Deps) *cobra.Command {
 	cmd.AddCommand(claude,
 		agentCommand("codex", "Merge the sigillum hooks into ~/.codex/hooks.json and write the skill", d, install.Codex),
 		agentCommand("pi", "Write the sigillum Pi extension and the skill", d, install.Pi),
+		hermesCommand("Copy the sigillum-inbox plugin into ~/.hermes/plugins and enable it", d, install.Hermes),
 	)
 	return cmd
 }
 
 func newUninstall(d Deps) *cobra.Command {
-	cmd := &cobra.Command{Use: "uninstall", Short: "Remove sigillum from an agent: claude, codex or pi", RunE: unknownAgent}
+	cmd := &cobra.Command{Use: "uninstall", Short: "Remove sigillum from an agent (claude, codex, pi) or Hermes", RunE: unknownAgent}
 	cmd.AddCommand(
 		agentCommand("claude", "Uninstall the Claude Code plugin and remove its marketplace", d, install.UninstallClaude),
 		agentCommand("codex", "Remove the sigillum hooks from ~/.codex/hooks.json", d, install.UninstallCodex),
 		agentCommand("pi", "Remove the sigillum Pi extension", d, install.UninstallPi),
+		hermesCommand("Disable the sigillum-inbox Hermes plugin and remove it", d, install.UninstallHermes),
 	)
 	return cmd
 }
@@ -43,9 +46,9 @@ func newUninstall(d Deps) *cobra.Command {
 // prints help and exits 0.
 func unknownAgent(_ *cobra.Command, args []string) error {
 	if len(args) == 0 {
-		return usageError{errors.New("give an agent: claude, codex or pi")}
+		return usageError{errors.New("give a target: claude, codex, pi or hermes")}
 	}
-	return usageError{fmt.Errorf("unknown agent %q: use claude, codex or pi", args[0])}
+	return usageError{fmt.Errorf("unknown target %q: use claude, codex, pi or hermes", args[0])}
 }
 
 func agentCommand(agent, short string, d Deps, fn func(install.Env) error) *cobra.Command {
@@ -54,6 +57,22 @@ func agentCommand(agent, short string, d Deps, fn func(install.Env) error) *cobr
 		Short: short,
 		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return fn(installEnv(d)) },
+	}
+}
+
+// hermesCommand runs fn with the hermes CLI from the config (hermes.bin).
+func hermesCommand(short string, d Deps, fn func(install.Env, string) error) *cobra.Command {
+	return &cobra.Command{
+		Use:   "hermes",
+		Short: short,
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			cfg, err := config.Load(d.Paths)
+			if err != nil {
+				return err
+			}
+			return fn(installEnv(d), cfg.Hermes.Bin)
+		},
 	}
 }
 

@@ -1,0 +1,217 @@
+import importlib.util
+import json
+import os
+import stat
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("sigillum_inbox", HERE / "__init__.py")
+plugin = importlib.util.module_from_spec(spec)
+sys.modules["sigillum_inbox"] = plugin
+spec.loader.exec_module(plugin)
+
+CHAT = "111111111"
+USER = "222222222"
+CONFIG = f"""backend = "hermes"
+allowed_user_ids = [{USER}]
+[hermes]
+chat_id = "{CHAT}"
+[topics]
+third = "60"
+"""
+
+
+def event(text="", thread="40", reply_to=None, user=USER, chat=CHAT, platform="telegram", media=(), types=()):
+    return SimpleNamespace(
+        text=text,
+        user_id=None,  # the Telegram adapter fills only source.user_id
+        message_id="990",
+        reply_to_message_id=reply_to,
+        media_urls=list(media),
+        media_types=list(types),
+        source=SimpleNamespace(
+            platform=SimpleNamespace(value=platform),
+            chat_id=chat,
+            user_id=user,
+            thread_id=thread,
+        ),
+    )
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.config = root / "config.toml"
+        self.config.write_text(CONFIG)
+        self.state = root / "state"
+        env = {"SIGILLUM_CONFIG": str(self.config), "SIGILLUM_STATE_DIR": str(self.state)}
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in old.items()])
+        self.addCleanup(setattr, plugin, "TRANSCRIBE", None)
+        self.proof("a-old", "myapp", "40", ["10", "11"], "2026-10-26T09:15:00.123456789+01:00")
+        self.proof("a-new", "myapp", "40", ["20"], "2026-10-26T10:15:00Z")
+        self.proof("b", "other", "", ["30"], "2026-10-26T10:15:00Z")
+        self.proof("c", "third", "", ["50"], "2026-10-26T10:15:00Z")
+        # A newer proof of the same project in another chat (backend changed).
+        self.proof("a-elsewhere", "myapp", "5", ["20"], "2026-10-26T11:15:00Z", chat="999")
+
+    def proof(self, pid, project, thread, ids, sent, chat=CHAT):
+        d = self.state / "proofs"
+        d.mkdir(parents=True, exist_ok=True)
+        rec = {"id": pid, "project": project, "chat_id": chat, "thread_id": thread, "message_ids": ids, "sent_at": sent}
+        (d / f"{pid}.json").write_text(json.dumps(rec))
+
+    def entries(self, pid):
+        d = self.state / "inbox" / pid
+        if not d.exists():
+            return []
+        return [json.loads(p.read_text()) for p in sorted(d.glob("*.json"))]
+
+    def media_file(self, name, data=b"x"):
+        path = Path(self.tmp.name) / name
+        path.write_bytes(data)
+        return str(path)
+
+
+class PluginTest(Base):
+    def test_non_telegram_is_ignored(self):
+        self.assertIsNone(plugin.on_dispatch(event=event(reply_to="20", platform="discord")))
+
+    def test_other_chat_is_ignored(self):
+        self.assertIsNone(plugin.on_dispatch(event=event(reply_to="20", chat="999")))
+
+    def test_reply_to_proof_message(self):
+        result = plugin.on_dispatch(event=event(text="too dark", reply_to="11"))
+        self.assertEqual(result, {"action": "skip", "reason": "sigillum"})
+        [entry] = self.entries("a-old")
+        self.assertEqual(entry["text"], "too dark")
+        self.assertEqual(entry["from_user_id"], USER)
+        self.assertEqual(entry["message_id"], "990")
+        self.assertIsNone(entry["read_at"])
+        self.assertTrue(entry["received_at"])
+        self.assertEqual(list((self.state / "inbox" / "a-old").glob("*.tmp")), [])
+
+    def test_plain_message_in_proof_topic_goes_to_newest_proof(self):
+        self.assertEqual(plugin.on_dispatch(event=event(text="ok")), {"action": "skip", "reason": "sigillum"})
+        self.assertEqual([e["text"] for e in self.entries("a-new")], ["ok"])
+        self.assertEqual(self.entries("a-old"), [])
+
+    def test_topic_from_config(self):
+        self.assertIsNotNone(plugin.on_dispatch(event=event(text="hi", thread="60")))
+        self.assertEqual(len(self.entries("c")), 1)
+
+    def test_unknown_thread_is_left_to_hermes(self):
+        self.assertIsNone(plugin.on_dispatch(event=event(text="hello", thread="77")))
+        self.assertFalse((self.state / "inbox").exists())
+
+    def test_reply_learns_thread(self):
+        plugin.on_dispatch(event=event(text="x", reply_to="30", thread="70"))
+        self.assertEqual(json.loads((self.state / "threads.json").read_text()), {"70": "other"})
+        self.assertIsNotNone(plugin.on_dispatch(event=event(text="y", thread="70")))
+        self.assertEqual([e["text"] for e in self.entries("b")], ["x", "y"])
+
+    def test_sender_not_allowed(self):
+        result = plugin.on_dispatch(event=event(text="ok", reply_to="20", user="333"))
+        self.assertEqual(result, {"action": "skip", "reason": "sigillum: sender not allowed"})
+        self.assertFalse((self.state / "inbox").exists())
+
+    def test_media_copied_under_generated_names(self):
+        photo = self.media_file("Photo.JPG")
+        odd = self.media_file("payload.exe")
+        plugin.on_dispatch(event=event(text="circled", reply_to="20", media=[photo, odd], types=["image/jpeg", "application/octet-stream"]))
+        [entry] = self.entries("a-new")
+        inbox = self.state / "inbox" / "a-new"
+        self.assertEqual(len(entry["media"]), 2)
+        for path in entry["media"]:
+            self.assertEqual(Path(path).parent, inbox)
+            self.assertTrue(Path(path).is_file())
+        self.assertTrue(entry["media"][0].endswith("-0.jpg"))
+        self.assertTrue(entry["media"][1].endswith("-1.bin"))
+
+    def voice(self, transcribe, name="voice.ogg", kind="audio/ogg"):
+        plugin.TRANSCRIBE = transcribe
+        audio = self.media_file(name)
+        plugin.on_dispatch(event=event(reply_to="20", media=[audio], types=[kind]))
+        plugin.drain()
+        [entry] = self.entries("a-new")
+        self.assertTrue(entry["media"][0].endswith("-0" + os.path.splitext(name)[1]))
+        return entry["text"]
+
+    def test_audio_mp3_keeps_its_extension(self):
+        # Hermes caches Telegram audio as .mp3; its transcriber rejects .bin.
+        self.assertEqual(self.voice(lambda _p: {"success": True, "transcript": "hi"}, "audio.mp3", "audio/mp3"), "[voice] hi")
+
+    def test_transcription_does_not_block_the_hook(self):
+        # pre_gateway_dispatch runs on Hermes's event loop; a slow STT call
+        # must not hold it.
+        release = threading.Event()
+
+        def slow(_p):
+            self.assertTrue(release.wait(5))
+            return {"success": True, "transcript": "late"}
+
+        plugin.TRANSCRIBE = slow
+        audio = self.media_file("voice.ogg")
+        result = plugin.on_dispatch(event=event(reply_to="20", media=[audio], types=["audio/ogg"]))
+        self.assertEqual(result, {"action": "skip", "reason": "sigillum"})
+        self.assertEqual(self.entries("a-new"), [])
+        release.set()
+        plugin.drain()
+        self.assertEqual([e["text"] for e in self.entries("a-new")], ["[voice] late"])
+
+    def test_disallowed_sender_does_not_teach_threads(self):
+        plugin.on_dispatch(event=event(text="x", reply_to="30", thread="70", user="333"))
+        self.assertFalse((self.state / "threads.json").exists())
+
+    def test_voice_transcribed(self):
+        seen = []
+
+        def ok(path):
+            seen.append(path)
+            return {"success": True, "transcript": "move it left"}
+
+        self.assertEqual(self.voice(ok), "[voice] move it left")
+        self.assertEqual(Path(seen[0]).parent, self.state / "inbox" / "a-new")
+
+    def test_voice_failure_result(self):
+        self.assertEqual(self.voice(lambda _p: {"success": False, "transcript": ""}), "[voice note, not transcribed]")
+
+    def test_voice_transcriber_raises(self):
+        def boom(_p):
+            raise RuntimeError("no provider")
+
+        with self.assertLogs("sigillum-inbox", "ERROR"):
+            self.assertEqual(self.voice(boom), "[voice note, not transcribed]")
+
+    def test_error_before_match_returns_none(self):
+        self.config.write_text("not = [valid")
+        with self.assertLogs("sigillum-inbox", "ERROR"):
+            self.assertIsNone(plugin.on_dispatch(event=event(text="ok", reply_to="20")))
+        with self.assertLogs("sigillum-inbox", "ERROR"):
+            self.assertIsNone(plugin.on_dispatch(event=None))
+
+    def test_error_after_match_still_skips(self):
+        inbox = self.state / "inbox" / "a-new"
+        inbox.mkdir(parents=True)
+        inbox.chmod(stat.S_IRUSR | stat.S_IXUSR)
+        self.addCleanup(inbox.chmod, stat.S_IRWXU)
+        with self.assertLogs("sigillum-inbox", "ERROR"):
+            result = plugin.on_dispatch(event=event(text="ok", reply_to="20"))
+        self.assertEqual(result, {"action": "skip", "reason": "sigillum"})
+
+    def test_register(self):
+        hooks = {}
+        plugin.register(SimpleNamespace(register_hook=lambda name, fn: hooks.__setitem__(name, fn)))
+        self.assertIs(hooks["pre_gateway_dispatch"], plugin.on_dispatch)
+
+
+if __name__ == "__main__":
+    unittest.main()
