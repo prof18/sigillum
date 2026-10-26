@@ -19,6 +19,10 @@ sigillum is a macOS Go CLI with a Swift desktop capture helper. It makes coding 
 - Every Go test sets `HOME` to `t.TempDir()` through `paths.New`, runs commands through a fake `execx.Runner`, and talks HTTP only to `httptest.Server`.
 - The only real binaries tests may run are `git` (in temp repos), `/bin/sh`, the test binary itself, `/usr/bin/plutil`, the `go` toolchain to build this module's own binary into a temp dir, Chrome in the single web capture test, and `ffmpeg`/`ffprobe` in the single concat-encoding test (each skipped when absent).
 
+## Replies
+
+- Replies live in `STATE_DIR/inbox/<proof-id>/<received-at-nanos>.json` (format in the plan's 00-conventions §3, mirrored by `inbox.Entry`). Writers (the Hermes plugin, the telegram listener) store raw content only, write `.tmp` and rename; readers classify approval vs feedback with `inbox.Classify`.
+
 ## Package map
 
 ```
@@ -39,6 +43,7 @@ helper/              SwiftPM package for SigillumCapture.app (ScreenCaptureKit)
 internal/memory/     per-repo memory of the captures that worked
 internal/gitfp/      working-tree fingerprint (git tree id through a temp index)
 internal/session/    enforcement state: session baselines and blocks, repo clears
+internal/inbox/      reply entries per proof, approval/feedback classification, matching, pruning
 internal/hook/       stop decision, block reason, hook stdin parsing
 internal/install/    install/uninstall for claude (plugin), codex (hooks.json), pi (extension)
 assets.go            root package: embeds the skill and the Pi extension

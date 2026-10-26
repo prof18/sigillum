@@ -15,6 +15,8 @@ import (
 	"github.com/prof18/sigillum/internal/capture"
 	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/execx"
+	"github.com/prof18/sigillum/internal/inbox"
+	"github.com/prof18/sigillum/internal/logfile"
 	"github.com/prof18/sigillum/internal/paths"
 	"github.com/prof18/sigillum/internal/transport"
 )
@@ -37,6 +39,8 @@ type Deps struct {
 	Stderr io.Writer
 	Stdin  io.Reader
 	Now    func() time.Time
+	// Sleep waits between inbox polls; nil means a real timer.
+	Sleep  func(context.Context, time.Duration) error
 	HTTP   *http.Client
 	Getenv func(string) string
 	// Exe is the sigillum binary that record start launches; empty means this one.
@@ -61,7 +65,13 @@ func NewRoot(d Deps) *cobra.Command {
 	root.SetOut(d.Stdout)
 	root.SetErr(d.Stderr)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
-	root.AddCommand(newVersion(d), newSend(d), newCapture(d), newRecord(d), newHook(d), newSkip(d), newInstall(d), newUninstall(d))
+	// Housekeeping on every run; it must never fail a command.
+	root.PersistentPreRun = func(*cobra.Command, []string) {
+		if err := inbox.Prune(d.Paths, d.Now()); err != nil {
+			logfile.Event(d.Paths.Log(), d.Now(), "prune_error", "err", err.Error())
+		}
+	}
+	root.AddCommand(newVersion(d), newSend(d), newCapture(d), newRecord(d), newHook(d), newSkip(d), newWait(d), newInbox(d), newInstall(d), newUninstall(d))
 	return root
 }
 

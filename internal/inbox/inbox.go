@@ -1,0 +1,261 @@
+// Package inbox stores the replies to a proof (INBOX_DIR/<proof-id>/) and
+// classifies them. Writers (the Hermes plugin, the telegram listener) store raw
+// content only; readers decide approval vs feedback with Classify.
+package inbox
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/prof18/sigillum/internal/paths"
+)
+
+// Retention bounds for Prune.
+const (
+	ReadRetention    = 720 * time.Hour
+	SessionRetention = 30 * 24 * time.Hour
+	emptyDirGrace    = time.Hour
+)
+
+// ApprovalReactions approve a proof whatever the approval words are.
+var ApprovalReactions = []string{"👍", "✅"}
+
+// Entry is one INBOX_DIR/<proof-id>/<received-at-nanos>.json file.
+type Entry struct {
+	ProofID    string     `json:"proof_id"`
+	Text       string     `json:"text"`
+	Reaction   string     `json:"reaction"`
+	Media      []string   `json:"media"`
+	FromUserID string     `json:"from_user_id"`
+	MessageID  string     `json:"message_id"`
+	ReceivedAt time.Time  `json:"received_at"`
+	ReadAt     *time.Time `json:"read_at"`
+
+	path string
+}
+
+// Kind is a reader's view of an entry.
+type Kind int
+
+// Entry kinds.
+const (
+	Feedback Kind = iota
+	Approval
+)
+
+// Classify returns Approval for an approval reaction, or for a text-only entry
+// whose trimmed, lowercased text is one of words; anything else is Feedback.
+func Classify(e Entry, words []string) Kind {
+	if e.Reaction != "" {
+		if slices.Contains(ApprovalReactions, e.Reaction) {
+			return Approval
+		}
+		return Feedback
+	}
+	if len(e.Media) > 0 {
+		return Feedback
+	}
+	text := strings.ToLower(strings.TrimSpace(e.Text))
+	if text == "" {
+		return Feedback
+	}
+	for _, w := range words {
+		if text == strings.ToLower(strings.TrimSpace(w)) {
+			return Approval
+		}
+	}
+	return Feedback
+}
+
+// Write stores e atomically under the proof's inbox, named after ReceivedAt in
+// nanoseconds (bumped past any existing name).
+func Write(p paths.Paths, e Entry) error {
+	if e.ProofID == "" || strings.ContainsAny(e.ProofID, `/\`) || e.ProofID == "." || e.ProofID == ".." {
+		return fmt.Errorf("inbox: bad proof id %q", e.ProofID)
+	}
+	dir := p.Inbox(e.ProofID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(e, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "entry-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	// Link fails when the name exists, so two replies in the same nanosecond
+	// never overwrite each other.
+	for n := e.ReceivedAt.UnixNano(); ; n++ {
+		err := os.Link(tmp.Name(), filepath.Join(dir, strconv.FormatInt(n, 10)+".json"))
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+	}
+}
+
+// All returns every entry of a proof, oldest first. A missing inbox is empty;
+// unreadable files are skipped.
+func All(p paths.Paths, proofID string) ([]Entry, error) {
+	dir := p.Inbox(proofID)
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []Entry
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
+			continue
+		}
+		path := filepath.Join(dir, f.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var e Entry
+		if json.Unmarshal(data, &e) != nil {
+			continue
+		}
+		e.path = path
+		out = append(out, e)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return nameKey(out[i].path) < nameKey(out[j].path) })
+	return out, nil
+}
+
+func nameKey(path string) int64 {
+	n, _ := strconv.ParseInt(strings.TrimSuffix(filepath.Base(path), ".json"), 10, 64)
+	return n
+}
+
+// Unread returns the entries of a proof that were never marked read, oldest first.
+func Unread(p paths.Paths, proofID string) ([]Entry, error) {
+	all, err := All(p, proofID)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0]
+	for _, e := range all {
+		if e.ReadAt == nil {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// MarkRead rewrites each entry atomically with read_at set to now.
+func MarkRead(entries []Entry, now time.Time) error {
+	for _, e := range entries {
+		if e.path == "" {
+			return errors.New("inbox: entry was not read from disk")
+		}
+		t := now.UTC()
+		e.ReadAt = &t
+		data, err := json.MarshalIndent(e, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := replace(e.path, append(data, '\n')); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replace writes path atomically through a temp file of its own, so two
+// readers marking the same entry never share a half-written temp file.
+func replace(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "entry-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// Prune deletes entries read more than ReadRetention ago with the media stored
+// next to them, then inbox directories empty for an hour, then session state (.json)
+// files not modified for SessionRetention. Unread entries are never deleted. It
+// keeps going after an error and returns the first one.
+func Prune(p paths.Paths, now time.Time) error {
+	var first error
+	keep := func(err error) {
+		if err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
+			first = err
+		}
+	}
+	dirs, err := os.ReadDir(p.InboxRoot())
+	keep(err)
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		entries, err := All(p, d.Name())
+		keep(err)
+		for _, e := range entries {
+			if e.ReadAt == nil || now.Sub(*e.ReadAt) <= ReadRetention {
+				continue
+			}
+			dir := filepath.Dir(e.path)
+			for _, m := range e.Media {
+				// Only files the writers copied into this inbox; never a path elsewhere.
+				if filepath.Dir(filepath.Clean(m)) == dir {
+					keep(os.Remove(m))
+				}
+			}
+			keep(os.Remove(e.path))
+		}
+		// A writer creates the dir before its entry; leave recently touched
+		// dirs alone so it never loses the dir in between.
+		dir := p.Inbox(d.Name())
+		info, err := os.Stat(dir)
+		if err != nil || now.Sub(info.ModTime()) < emptyDirGrace {
+			continue
+		}
+		if left, err := os.ReadDir(dir); err == nil && len(left) == 0 {
+			keep(os.Remove(dir))
+		}
+	}
+	sessions, err := os.ReadDir(p.Sessions())
+	keep(err)
+	for _, s := range sessions {
+		// Only state files: a .lock may be held, and unlinking it would let a
+		// second holder in.
+		if !strings.HasSuffix(s.Name(), ".json") {
+			continue
+		}
+		info, err := s.Info()
+		if err != nil || s.IsDir() || now.Sub(info.ModTime()) <= SessionRetention {
+			continue
+		}
+		keep(os.Remove(filepath.Join(p.Sessions(), s.Name())))
+	}
+	return first
+}
