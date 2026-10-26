@@ -179,7 +179,9 @@ func (r Recorder) Start(platform, out string, runArgs []string, meta map[string]
 }
 
 // readyTimeout bounds how long Start waits for the recorder to take signals.
-const readyTimeout = 10 * time.Second
+// It outlasts helperStartWait, since a desktop recording is ready only once
+// the helper app captures.
+const readyTimeout = 75 * time.Second
 
 // waitReady returns once the recorder can be stopped with SIGINT, or with its
 // error when it ended first.
@@ -290,25 +292,42 @@ func waitResult(path string, pid int, wait time.Duration) (string, error) {
 }
 
 // Run is the body of `record _run`: it records until SIGINT, SIGTERM or limit,
-// validates the output and writes the path or "error: …" to result.
-func Run(ctx context.Context, rec Recording, out, result string, limit time.Duration, validate func(string) error) error {
+// validates the output and writes the path or "error: …" to result. When
+// started is not nil, the recorder counts as ready, and the limit runs, only
+// once started is closed; a recording that ends first reports its error.
+func Run(ctx context.Context, rec Recording, started <-chan struct{}, out, result string, limit time.Duration, validate func(string) error) error {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigs)
-	if err := os.WriteFile(readyPath(result), nil, 0o600); err != nil {
-		return err
-	}
 	stop := make(chan struct{})
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
-	go func() {
+	done := make(chan error, 1)
+	go func() { done <- rec(ctx, stop) }()
+	var err error
+	ended := false
+	if started != nil {
+		select {
+		case <-started:
+		case err = <-done:
+			ended = true
+		}
+	}
+	if !ended {
+		if werr := os.WriteFile(readyPath(result), nil, 0o600); werr != nil {
+			close(stop)
+			return errors.Join(werr, <-done)
+		}
+		timer := time.NewTimer(limit)
 		select {
 		case <-sigs:
+			close(stop)
+			err = <-done
 		case <-timer.C:
+			close(stop)
+			err = <-done
+		case err = <-done:
 		}
-		close(stop)
-	}()
-	err := rec(ctx, stop)
+		timer.Stop()
+	}
 	if err == nil && validate != nil {
 		err = validate(out)
 	}

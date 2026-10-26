@@ -40,7 +40,7 @@ func TestHelperProcess(_ *testing.T) {
 		return os.WriteFile(out, []byte("fake mp4"), 0o600)
 	}
 	validate := func(string) error { return nil }
-	if err := Run(context.Background(), rec, out, flags["result"], limit, validate); err != nil {
+	if err := Run(context.Background(), rec, nil, out, flags["result"], limit, validate); err != nil {
 		os.Exit(1)
 	}
 	os.Exit(0)
@@ -202,10 +202,50 @@ func TestRunWritesErrorResult(t *testing.T) {
 	dir := t.TempDir()
 	res := filepath.Join(dir, "r.result")
 	rec := func(context.Context, <-chan struct{}) error { return errors.New("boom") }
-	if err := Run(t.Context(), rec, filepath.Join(dir, "o.mp4"), res, time.Second, nil); err == nil {
+	if err := Run(t.Context(), rec, nil, filepath.Join(dir, "o.mp4"), res, time.Second, nil); err == nil {
 		t.Fatal("no error")
 	}
 	if b, _ := os.ReadFile(res); string(b) != "error: boom\n" {
+		t.Fatalf("result = %q", b)
+	}
+}
+
+func TestRunWaitsForStartedBeforeReadyAndLimit(t *testing.T) {
+	dir := t.TempDir()
+	res := filepath.Join(dir, "r.result")
+	started := make(chan struct{})
+	stopped := make(chan time.Time, 1)
+	out := filepath.Join(dir, "o.mp4")
+	rec := func(_ context.Context, stop <-chan struct{}) error {
+		<-stop
+		stopped <- time.Now()
+		return os.WriteFile(out, nil, 0o600)
+	}
+	done := make(chan error, 1)
+	go func() { done <- Run(t.Context(), rec, started, out, res, 200*time.Millisecond, nil) }()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := os.Stat(readyPath(res)); !os.IsNotExist(err) {
+		t.Fatal("ready written before the recording started")
+	}
+	began := time.Now()
+	close(started)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// The limit counts from the start of the recording, not from launch.
+	if d := (<-stopped).Sub(began); d < 150*time.Millisecond {
+		t.Fatalf("stopped %s after start", d)
+	}
+}
+
+func TestRunReportsFailureBeforeStart(t *testing.T) {
+	dir := t.TempDir()
+	res := filepath.Join(dir, "r.result")
+	rec := func(context.Context, <-chan struct{}) error { return errors.New("no permission") }
+	if err := Run(t.Context(), rec, make(chan struct{}), filepath.Join(dir, "o.mp4"), res, time.Second, nil); err == nil {
+		t.Fatal("no error")
+	}
+	if b, _ := os.ReadFile(res); string(b) != "error: no permission\n" {
 		t.Fatalf("result = %q", b)
 	}
 }

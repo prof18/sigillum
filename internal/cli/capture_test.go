@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -183,5 +186,143 @@ func TestRecordWebRunArgsParse(t *testing.T) {
 		if secs, _ := run.Flags().GetInt("seconds"); secs != capture.ClampSeconds(w.seconds) {
 			t.Fatalf("seconds = %d", secs)
 		}
+	}
+}
+
+// helperRunner fakes `open` for the desktop helper (it writes a PNG and the
+// result file the argv names) and runs git for real.
+type helperRunner struct{ calls []string }
+
+func (r *helperRunner) Run(ctx context.Context, env []string, dir, name string, args ...string) ([]byte, []byte, error) {
+	if name != "open" {
+		return execx.OS{}.Run(ctx, env, dir, name, args...)
+	}
+	r.calls = append(r.calls, name+" "+strings.Join(args, " "))
+	flag := func(f string) string {
+		for i, a := range args {
+			if a == f {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	img := image.NewGray(image.Rect(0, 0, 4, 4))
+	img.Pix[0] = 255
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, nil, err
+	}
+	if err := os.WriteFile(flag("--out"), buf.Bytes(), 0o600); err != nil {
+		return nil, nil, err
+	}
+	return nil, nil, os.WriteFile(flag("--result"), []byte("ok\n"), 0o600)
+}
+
+// withHelper writes a config whose helper_app is a fake app and returns it.
+func withHelper(t *testing.T, d Deps) string {
+	t.Helper()
+	app := filepath.Join(t.TempDir(), "SigillumCapture.app")
+	if err := os.MkdirAll(app, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(d.Paths.Config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.Paths.Config, []byte("helper_app = \""+app+"\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+func TestCaptureDesktopWritesFileAndMemory(t *testing.T) {
+	repo := gitInit(t)
+	t.Chdir(repo)
+	d, out, errOut := testDeps(t)
+	r := &helperRunner{}
+	d.Runner = r
+	app := withHelper(t, d)
+	code := Execute(d, []string{"capture", "desktop", "--window-title", "My App", "--launch", "make run"})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %s", code, errOut)
+	}
+	path := lastLine(out.String())
+	if !regexp.MustCompile(`^desktop-20261026T101500Z-[0-9a-f]{6}\.png$`).MatchString(filepath.Base(path)) {
+		t.Fatalf("path = %q", path)
+	}
+	want := "open -W -n -a " + app + " --args screenshot --out " + path + " --result " + path + ".result --window-title My App"
+	if len(r.calls) != 1 || r.calls[0] != want {
+		t.Fatalf("calls = %q", r.calls)
+	}
+	if got := memory.Line(d.Paths, repo); got != "desktop: sigillum capture desktop --window-title 'My App' (launch: make run)" {
+		t.Fatalf("memory = %q", got)
+	}
+}
+
+func TestCaptureDesktopWithoutHelper(t *testing.T) {
+	t.Chdir(t.TempDir())
+	d, _, errOut := testDeps(t)
+	d.Runner = &helperRunner{}
+	d.Getenv = func(string) string { return "" }
+	d.Exe = filepath.Join(t.TempDir(), "sigillum")
+	if err := os.WriteFile(d.Exe, nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("/Applications/SigillumCapture.app"); err == nil {
+		t.Skip("a helper is installed in /Applications")
+	}
+	if code := Execute(d, []string{"capture", "desktop", "--display", "main"}); code != ExitErr {
+		t.Fatalf("exit = %d", code)
+	}
+	if !strings.Contains(errOut.String(), "script/build-helper.sh") {
+		t.Fatalf("stderr = %q", errOut.String())
+	}
+}
+
+func TestDesktopUsageErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"capture", "desktop"},
+		{"capture", "desktop", "--display", "2"},
+		{"capture", "desktop", "--display", "main", "--bundle-id", "com.x"},
+		{"record", "start", "desktop"},
+		{"record", "start", "desktop", "--bundle-id", "com.x", "--window-title", "x"},
+		{"record", "_run", "--platform", "desktop", "--out", "o.mp4", "--result", "r"},
+	} {
+		d, _, _ := testDeps(t)
+		d.Runner = &helperRunner{}
+		if code := Execute(d, args); code != ExitUsage {
+			t.Errorf("%v: exit = %d", args, code)
+		}
+	}
+}
+
+func TestRecordDesktopRunArgsParse(t *testing.T) {
+	f := desktopFlags{target: capture.DesktopTarget{BundleID: "com.apple.finder"}, seconds: 4}
+	args := append([]string{"record", "_run", "--platform", "desktop", "--out", "o.mp4", "--result", "r"}, f.runArgs("/x/SigillumCapture.app")...)
+	root := NewRoot(Deps{})
+	run, rest, err := root.Find(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.ParseFlags(rest); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := run.Flags().GetString("bundle-id"); got != "com.apple.finder" {
+		t.Fatalf("bundle-id = %q", got)
+	}
+	if got, _ := run.Flags().GetString("helper"); got != "/x/SigillumCapture.app" {
+		t.Fatalf("helper = %q", got)
+	}
+	if secs, _ := run.Flags().GetInt("seconds"); secs != 4 {
+		t.Fatalf("seconds = %d", secs)
+	}
+}
+
+func TestRecordStopDesktopIsValid(t *testing.T) {
+	d, _, errOut := testDeps(t)
+	if code := Execute(d, []string{"record", "stop", "desktop"}); code != ExitErr {
+		t.Fatalf("exit = %d", code)
+	}
+	if !strings.Contains(errOut.String(), "no recording running for desktop") {
+		t.Fatalf("stderr = %q", errOut.String())
 	}
 }

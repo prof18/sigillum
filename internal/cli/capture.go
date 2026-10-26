@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/prof18/sigillum/internal/capture"
+	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/logfile"
 	"github.com/prof18/sigillum/internal/media"
 	"github.com/prof18/sigillum/internal/memory"
@@ -92,6 +93,59 @@ func (w webFlags) args() string {
 	return s
 }
 
+type desktopFlags struct {
+	target  capture.DesktopTarget
+	seconds int
+}
+
+func (f *desktopFlags) register(cmd *cobra.Command) {
+	fl := cmd.Flags()
+	fl.StringVar(&f.target.Display, "display", "", "capture a whole display (only main)")
+	fl.StringVar(&f.target.WindowTitle, "window-title", "", "capture the first window whose title contains this text")
+	fl.StringVar(&f.target.BundleID, "bundle-id", "", "capture the largest window of this app")
+}
+
+func (f desktopFlags) validate() error {
+	if err := f.target.Validate(); err != nil {
+		return usageError{err}
+	}
+	return nil
+}
+
+// args returns the target as it would be typed, for capture memory.
+func (f desktopFlags) args() string {
+	a := f.target.Args()
+	s := a[0] + " " + shellQuote(a[1])
+	if f.seconds > 0 {
+		s += " --seconds " + strconv.Itoa(f.seconds)
+	}
+	return s
+}
+
+// runArgs are the flags record start passes on to record _run.
+func (f desktopFlags) runArgs(helper string) []string {
+	return append(f.target.Args(), "--helper", helper, "--seconds", strconv.Itoa(capture.ClampSeconds(f.seconds)))
+}
+
+// helper locates SigillumCapture.app.
+func (d Deps) helper() (string, error) {
+	cfg, err := config.Load(d.Paths)
+	if err != nil {
+		return "", err
+	}
+	exe := d.Exe
+	if exe == "" {
+		if exe, err = os.Executable(); err != nil {
+			return "", err
+		}
+	}
+	getenv := d.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	return capture.FindHelper(capture.HelperLookup{Config: cfg.HelperApp, Exe: exe, Getenv: getenv})
+}
+
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
 func shellQuote(s string) string {
@@ -109,8 +163,9 @@ func noArgs(cmd *cobra.Command, args []string) error {
 }
 
 func newCapture(d Deps) *cobra.Command {
-	cmd := &cobra.Command{Use: "capture", Short: "Take a screenshot of a simulator, device or web page"}
-	cmd.AddCommand(newCaptureDevice(d, capture.IOS), newCaptureDevice(d, capture.Android), newCaptureWeb(d), newCaptureSuggest(d))
+	cmd := &cobra.Command{Use: "capture", Short: "Take a screenshot of a simulator, device, web page or macOS window"}
+	cmd.AddCommand(newCaptureDevice(d, capture.IOS), newCaptureDevice(d, capture.Android), newCaptureWeb(d),
+		newCaptureDesktop(d), newCaptureSuggest(d))
 	return cmd
 }
 
@@ -160,6 +215,33 @@ func newCaptureWeb(d Deps) *cobra.Command {
 	}
 	w.register(cmd)
 	cmd.Flags().BoolVar(&w.fullPage, "full-page", false, "capture the whole page, up to 6 viewport widths tall")
+	cmd.Flags().StringVar(&out, "out", "", "output PNG (default: a new file in the captures directory)")
+	m.register(cmd)
+	return cmd
+}
+
+func newCaptureDesktop(d Deps) *cobra.Command {
+	var f desktopFlags
+	var out string
+	var m memFlags
+	cmd := &cobra.Command{
+		Use:   "desktop",
+		Short: "Screenshot a macOS window or the main display through SigillumCapture.app",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := f.validate(); err != nil {
+				return err
+			}
+			app, err := d.helper()
+			if err != nil {
+				return err
+			}
+			return d.shoot(cmd.Context(), capture.Desktop, out, func(path string) error {
+				return capture.DesktopScreenshot(cmd.Context(), d.Runner, app, f.target, path)
+			}, memory.Entry{Platform: capture.Desktop, Command: "sigillum capture desktop " + f.args(), Launch: m.launch, AppID: m.appID})
+		},
+	}
+	f.register(cmd)
 	cmd.Flags().StringVar(&out, "out", "", "output PNG (default: a new file in the captures directory)")
 	m.register(cmd)
 	return cmd
@@ -219,9 +301,10 @@ func newCaptureSuggest(d Deps) *cobra.Command {
 }
 
 func newRecord(d Deps) *cobra.Command {
-	cmd := &cobra.Command{Use: "record", Short: "Record a short video of a simulator, device or web page"}
+	cmd := &cobra.Command{Use: "record", Short: "Record a short video of a simulator, device, web page or macOS window"}
 	start := &cobra.Command{Use: "start", Short: "Start recording in the background"}
-	start.AddCommand(newRecordStartDevice(d, capture.IOS), newRecordStartDevice(d, capture.Android), newRecordStartWeb(d))
+	start.AddCommand(newRecordStartDevice(d, capture.IOS), newRecordStartDevice(d, capture.Android), newRecordStartWeb(d),
+		newRecordStartDesktop(d))
 	cmd.AddCommand(start, newRecordStop(d), newRecordRun(d))
 	return cmd
 }
@@ -278,6 +361,39 @@ func newRecordStartWeb(d Deps) *cobra.Command {
 	return cmd
 }
 
+func newRecordStartDesktop(d Deps) *cobra.Command {
+	var f desktopFlags
+	var m memFlags
+	cmd := &cobra.Command{
+		Use:   "desktop",
+		Short: "Start recording a macOS window or the main display through SigillumCapture.app",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := f.validate(); err != nil {
+				return err
+			}
+			app, err := d.helper()
+			if err != nil {
+				return err
+			}
+			remembered := f
+			if !cmd.Flags().Changed("seconds") {
+				remembered.seconds = 0
+			} else {
+				remembered.seconds = capture.ClampSeconds(f.seconds)
+			}
+			return d.startRecording(capture.Desktop, f.runArgs(app), map[string]string{
+				"command": "sigillum record start desktop " + remembered.args(),
+				"launch":  m.launch, "app_id": m.appID,
+			})
+		},
+	}
+	f.register(cmd)
+	cmd.Flags().IntVar(&f.seconds, "seconds", capture.MaxVideoSeconds, "stop by itself after this many seconds (at most 30)")
+	m.register(cmd)
+	return cmd
+}
+
 func (d Deps) recorder() (capture.Recorder, error) {
 	exe := d.Exe
 	if exe == "" {
@@ -316,7 +432,7 @@ func (d Deps) startRecording(platform string, runArgs []string, meta map[string]
 }
 
 func validPlatform(p string) bool {
-	return p == capture.IOS || p == capture.Android || p == capture.Web
+	return p == capture.IOS || p == capture.Android || p == capture.Web || p == capture.Desktop
 }
 
 func newRecordStop(d Deps) *cobra.Command {
@@ -325,7 +441,7 @@ func newRecordStop(d Deps) *cobra.Command {
 		Short: "Stop the recording and print the mp4 path",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) != 1 || !validPlatform(args[0]) {
-				return usageError{errors.New("give one platform: ios, android or web")}
+				return usageError{errors.New("give one platform: ios, android, web or desktop")}
 			}
 			return nil
 		},
@@ -349,8 +465,9 @@ func newRecordStop(d Deps) *cobra.Command {
 
 // newRecordRun is the detached recorder process that record start launches.
 func newRecordRun(d Deps) *cobra.Command {
-	var platform, out, result, device string
+	var platform, out, result, device, helper string
 	var w webFlags
+	var desk desktopFlags
 	cmd := &cobra.Command{
 		Use:    "_run",
 		Hidden: true,
@@ -365,6 +482,7 @@ func newRecordRun(d Deps) *cobra.Command {
 				start = capture.OSStart
 			}
 			var rec capture.Recording
+			var started <-chan struct{}
 			switch platform {
 			case capture.IOS, capture.Android:
 				if device == "" {
@@ -375,6 +493,14 @@ func newRecordRun(d Deps) *cobra.Command {
 				} else {
 					rec = capture.AndroidRecording(start, d.Runner, device, out)
 				}
+			case capture.Desktop:
+				if err := desk.validate(); err != nil {
+					return err
+				}
+				if helper == "" {
+					return usageError{errors.New("--helper is required")}
+				}
+				rec, started = capture.DesktopRecording(d.Runner, helper, desk.target, out, w.seconds)
 			default:
 				if err := w.validate(cmd); err != nil {
 					return err
@@ -386,15 +512,17 @@ func newRecordRun(d Deps) *cobra.Command {
 				_, err := media.Prepare(ctx, d.Runner, d.Paths.Captures(), []string{path})
 				return err
 			}
-			return capture.Run(ctx, rec, out, result, limit, validate)
+			return capture.Run(ctx, rec, started, out, result, limit, validate)
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&platform, "platform", "", "ios, android or web")
+	f.StringVar(&platform, "platform", "", "ios, android, web or desktop")
 	f.StringVar(&out, "out", "", "output mp4")
 	f.StringVar(&result, "result", "", "file that receives the output path or the error")
 	f.StringVar(&device, "device", "", "simulator UDID or device serial")
 	w.register(cmd)
+	desk.register(cmd)
+	f.StringVar(&helper, "helper", "", "path to SigillumCapture.app")
 	f.IntVar(&w.seconds, "seconds", capture.MaxVideoSeconds, "stop after this many seconds (at most 30)")
 	return cmd
 }
