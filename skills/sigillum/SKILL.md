@@ -1,0 +1,57 @@
+---
+name: sigillum
+description: Send visual proof of user-visible changes to the user's phone and read their feedback. Use when finishing a task that changed files, when a sigillum hook asks for proof, and at the start of work in a repository to read pending feedback.
+---
+
+# sigillum
+
+The user reviews your work from their phone. When a task changes something a user of the app can see, show them the real running app: a screenshot or a short recording goes to the project's Telegram topic, and their reply comes back to you.
+
+## 1. Start of work
+
+- Run `sigillum inbox` in the repository.
+- Treat unread feedback as instructions from the user for this repository.
+
+## 2. Visible or not
+
+- Visible: anything a user would notice in the running app — screens, layout, copy, flows, animation, and data or API changes that change what is shown.
+- Not visible: refactors, tests, docs, tooling, build config, backend work with no UI effect.
+- When unsure, treat it as visible.
+
+## 3. Capture
+
+- Build fresh from the current tree first.
+- Run the real app. Never render a single component from code, unless the desktop rule below applies.
+- Choose the device yourself (use `atc` if the project uses it).
+- Run `sigillum capture suggest` to reuse what worked last time.
+- When capturing, pass `--launch "<build and run command>"` and `--app-id <bundle id or package>`, so the next session can reuse them.
+- Static change: take a screenshot with `sigillum capture ios|android|web|desktop …`.
+- Flow or animation: `sigillum record start <platform> …`, drive the flow, then `sigillum record stop <platform>` (at most 30 seconds).
+- Capture the whole screen, window or page.
+- Keep capture files out of the repository: use the default output paths. A capture saved inside the repository changes the working tree and triggers the hook again.
+
+## 4. Data
+
+- Prefer the project's demo or seed data.
+- Real data is fine when none exists, unless it shows secrets, tokens, private messages or other people's personal data. Then skip, with that reason.
+
+## 5. Desktop
+
+- Use `sigillum capture desktop --bundle-id <bundle id>`. It needs an unlocked screen.
+- If it fails because the screen is locked, render the window offscreen (Compose `ImageComposeScene`, SwiftUI `ImageRenderer`), send that image and write "offscreen render" in the summary.
+
+## 6. Send
+
+- Run `sigillum send FILES --summary "<what changed, one line>" --agent <claude|codex|pi> --session <id> --built-at <time the build finished>`.
+- Take `--agent` and `--session` from the hook message when you have one.
+
+## 7. Wait
+
+- Then run `sigillum wait`. In Claude Code, run it as a background command. In Codex and Pi, run it in the foreground and give the shell tool a timeout of at least 31 minutes when you set one.
+- `APPROVED`: done.
+- `FEEDBACK`: apply it as the user's next instruction (open the listed media files to see annotations), then send new proof.
+- `NO_FEEDBACK` or `NO_REPLY_CHANNEL`: finish normally.
+
+## 8. Skip
+
+- Run `sigillum skip "<reason>"` when the change is not visible, or when capture is impossible and fixing that is outside the task.

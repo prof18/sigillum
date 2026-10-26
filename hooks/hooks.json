@@ -1,0 +1,27 @@
+{
+  "description": "sigillum: require visual proof or an explicit skip when a task changed files",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sigillum hook session-start --agent claude",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sigillum hook stop --agent claude",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -40,5 +40,9 @@ internal/memory/     per-repo memory of the captures that worked
 internal/gitfp/      working-tree fingerprint (git tree id through a temp index)
 internal/session/    enforcement state: session baselines and blocks, repo clears
 internal/hook/       stop decision, block reason, hook stdin parsing
-integrations/        files installed into agents (Pi extension), embedded
+internal/install/    install/uninstall for claude (plugin), codex (hooks.json), pi (extension)
+assets.go            root package: embeds the skill and the Pi extension
+skills/sigillum/     the skill every agent gets
+integrations/pi/     the Pi extension (@SIGILLUM_BIN@ filled in at install)
+.claude-plugin/ hooks/  the repo is a Claude Code plugin marketplace
 ```

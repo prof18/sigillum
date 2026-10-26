@@ -1,0 +1,18 @@
+{
+  "name": "sigillum",
+  "description": "sigillum marketplace",
+  "owner": {
+    "name": "Marco Gomiero"
+  },
+  "plugins": [
+    {
+      "name": "sigillum",
+      "description": "Send screenshots or short recordings of user-visible changes to a Telegram topic and route the replies back to the agent.",
+      "version": "0.1.0",
+      "source": "./",
+      "author": {
+        "name": "Marco Gomiero"
+      }
+    }
+  ]
+}
