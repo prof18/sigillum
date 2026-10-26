@@ -267,5 +267,54 @@ def on_dispatch(event=None, **_kwargs):
     return SKIP
 
 
+_warned_reaction_chat = False
+
+
+def on_platform_event(platform=None, event_type=None, payload=None, **_kwargs):
+    """Store a reaction on a proof message as an inbox entry.
+
+    Hermes's reaction payload carries no user id, so a reaction counts only in
+    a private chat with an allowed user: there the only possible reactor
+    besides the bot is that user."""
+    global _warned_reaction_chat
+    try:
+        if platform != "telegram" or event_type != "reaction" or not isinstance(payload, dict):
+            return
+        cfg = load_config()
+        chat_id = str((cfg.get("hermes") or {}).get("chat_id") or "")
+        if not chat_id or str(payload.get("chat_id")) != chat_id:
+            return
+        allowed = {str(u) for u in cfg.get("allowed_user_ids") or []}
+        if not chat_id.isdigit() or chat_id not in allowed:
+            if not _warned_reaction_chat:
+                log.warning("sigillum-inbox: hermes reactions need a private chat with an allowed user; ignoring reactions in %s", chat_id)
+                _warned_reaction_chat = True
+            return
+        emojis = payload.get("emojis") or []
+        message_id = str(payload.get("message_id") or "")
+        if not emojis or not message_id:
+            return
+        state = state_dir()
+        for rec in load_proofs(state):
+            if str(rec.get("chat_id")) == chat_id and message_id in [str(i) for i in rec.get("message_ids") or []]:
+                nanos = time.time_ns()
+                inbox = os.path.join(state, "inbox", rec["id"])
+                os.makedirs(inbox, mode=0o700, exist_ok=True)
+                write_entry(inbox, {
+                    "proof_id": rec["id"],
+                    "text": "",
+                    "reaction": str(emojis[0]),
+                    "media": [],
+                    "from_user_id": chat_id,
+                    "message_id": message_id,
+                    "received_at": datetime.now(timezone.utc).isoformat(),
+                    "read_at": None,
+                }, nanos)
+                return
+    except Exception:
+        log.exception("sigillum-inbox: could not handle a Telegram reaction")
+
+
 def register(ctx):
     ctx.register_hook("pre_gateway_dispatch", on_dispatch)
+    ctx.register_hook("gateway_platform_event", on_platform_event)

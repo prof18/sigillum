@@ -56,6 +56,7 @@ class Base(unittest.TestCase):
         os.environ.update(env)
         self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in old.items()])
         self.addCleanup(setattr, plugin, "TRANSCRIBE", None)
+        plugin._warned_reaction_chat = False
         self.proof("a-old", "myapp", "40", ["10", "11"], "2026-10-26T09:15:00.123456789+01:00")
         self.proof("a-new", "myapp", "40", ["20"], "2026-10-26T10:15:00Z")
         self.proof("b", "other", "", ["30"], "2026-10-26T10:15:00Z")
@@ -211,6 +212,51 @@ class PluginTest(Base):
         hooks = {}
         plugin.register(SimpleNamespace(register_hook=lambda name, fn: hooks.__setitem__(name, fn)))
         self.assertIs(hooks["pre_gateway_dispatch"], plugin.on_dispatch)
+        self.assertIs(hooks["gateway_platform_event"], plugin.on_platform_event)
+
+
+class ReactionTest(Base):
+    def react(self, chat=USER, message="20", emojis=("👍",), platform="telegram", event_type="reaction"):
+        payload = {"emojis": list(emojis), "custom_emoji_ids": [], "chat_id": chat, "message_id": message}
+        plugin.on_platform_event(platform=platform, event_type=event_type, payload=payload)
+
+    def private_chat(self, chat):
+        self.config.write_text(CONFIG.replace(f'chat_id = "{CHAT}"', f'chat_id = "{chat}"'))
+        for p in (self.state / "proofs").glob("*.json"):
+            rec = json.loads(p.read_text())
+            if rec["chat_id"] == CHAT:
+                rec["chat_id"] = chat
+                p.write_text(json.dumps(rec))
+
+    def test_reaction_on_proof_in_private_chat(self):
+        self.private_chat(USER)
+        self.react(emojis=("✅", "👍"))
+        [entry] = self.entries("a-new")
+        self.assertEqual(entry["reaction"], "✅")
+        self.assertEqual(entry["from_user_id"], USER)
+        self.assertEqual(entry["message_id"], "20")
+        self.assertEqual(entry["media"], [])
+
+    def test_private_chat_not_allowed(self):
+        self.private_chat("333333333")
+        with self.assertLogs("sigillum-inbox", "WARNING"):
+            self.react(chat="333333333")
+        self.assertFalse((self.state / "inbox").exists())
+
+    def test_group_chat_ignored(self):
+        self.private_chat("-100111111111")
+        with self.assertLogs("sigillum-inbox", "WARNING"):
+            self.react(chat="-100111111111")
+        self.assertFalse((self.state / "inbox").exists())
+
+    def test_ignored_reactions(self):
+        self.private_chat(USER)
+        self.react(message="999")
+        self.react(emojis=())
+        self.react(chat="444")
+        self.react(event_type="edit")
+        self.react(platform="discord")
+        self.assertFalse((self.state / "inbox").exists())
 
 
 if __name__ == "__main__":
