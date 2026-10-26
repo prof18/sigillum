@@ -268,3 +268,80 @@ func TestHookNeedsNoValidConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestSkipNoUIStopsAskingForTheRepo(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, "")
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "main.go", "package main")
+	if !blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
+		t.Fatal("first change should block")
+	}
+	if code := Execute(d, []string{"skip", "--no-ui", "a CLI with no UI", "--dir", repo}); code != ExitOK {
+		t.Fatalf("skip --no-ui exit = %d, stderr = %v", code, d.Stderr)
+	}
+	// A later, different change in a new session is never blocked.
+	args2 := []string{"--agent", "codex", "--session-id", "s2", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args2...)...)
+	edit(t, repo, "other.go", "package main // more")
+	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args2...)...)) {
+		t.Fatal("blocked in a no-UI repository")
+	}
+}
+
+func TestUICommandStatusAndUndo(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, "")
+	run := func(args ...string) string {
+		var out strings.Builder
+		dd := d
+		dd.Stdout = &out
+		if code := Execute(dd, args); code != ExitOK {
+			t.Fatalf("%v: exit = %d, stderr = %v", args, code, d.Stderr)
+		}
+		return out.String()
+	}
+	if got := run("ui", "--dir", repo); !strings.Contains(got, "has a UI") {
+		t.Fatalf("status = %q", got)
+	}
+	run("ui", "off", "server only", "--dir", repo)
+	if got := run("ui", "--dir", repo); !strings.Contains(got, "no UI") || !strings.Contains(got, "server only") {
+		t.Fatalf("status = %q", got)
+	}
+	run("ui", "on", "--dir", repo)
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "a.txt", "a")
+	if !blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
+		t.Fatal("ui on did not restore enforcement")
+	}
+	if code := Execute(d, []string{"ui", "off", "--dir", repo}); code != ExitUsage {
+		t.Fatalf("ui off without a reason: exit = %d", code)
+	}
+}
+
+func TestUIOnMidSessionStillNeedsProof(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, "")
+	if code := Execute(d, []string{"ui", "off", "was a CLI", "--dir", repo}); code != ExitOK {
+		t.Fatal("ui off failed")
+	}
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "index.html", "<h1>now with a UI</h1>")
+	if code := Execute(d, []string{"ui", "on", "--dir", repo}); code != ExitOK {
+		t.Fatal("ui on failed")
+	}
+	if !blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
+		t.Fatal("the change that added a UI was let through without proof")
+	}
+}
+
+func TestUITooManyArgsIsUsage(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, "")
+	if code := Execute(d, []string{"ui", "off", "a", "b", "--dir", repo}); code != ExitUsage {
+		t.Fatalf("exit = %d", code)
+	}
+}

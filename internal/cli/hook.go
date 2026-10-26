@@ -104,6 +104,15 @@ func runHook(ctx context.Context, d Deps, event, agent, sessionID, cwd string) (
 	if !enabled(d, root) {
 		return "", nil
 	}
+	// A repository marked as having no UI never needs proof; check before
+	// hashing the tree so the stop hook stays instant. session-start still
+	// records its baseline, so a `sigillum ui on` later in the task cannot
+	// let the change that added the UI through.
+	if event == "stop" {
+		if repo, err := session.LoadRepo(d.Paths, root); err == nil && repo.NoUI {
+			return "", nil
+		}
+	}
 	fp, err := gitfp.Compute(ctx, d.Runner, root)
 	if err != nil {
 		return "", err

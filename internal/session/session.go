@@ -37,6 +37,10 @@ type Repo struct {
 	Root        string   `json:"root"`
 	Cleared     []string `json:"cleared"`
 	LastProofID string   `json:"last_proof_id"`
+	// NoUI marks a repository with no user interface at all (a CLI, library
+	// or server): the hooks never ask for proof there.
+	NoUI       bool   `json:"no_ui,omitempty"`
+	NoUIReason string `json:"no_ui_reason,omitempty"`
 }
 
 // Block records fp as blocked once, keeping the last MaxBlocked.
@@ -110,6 +114,23 @@ func ClearRepo(p paths.Paths, root, fp, proofID string) error {
 		}
 		if proofID != "" {
 			r.LastProofID = proofID
+		}
+		return writeJSON(path, r)
+	})
+}
+
+// SetNoUI marks root as having no user interface (noUI true, with a reason),
+// or as having one again.
+func SetNoUI(p paths.Paths, root string, noUI bool, reason string) error {
+	path := repoPath(p, root)
+	return lockfile.With(strings.TrimSuffix(path, ".json")+".lock", func() error {
+		r, err := LoadRepo(p, root)
+		if err != nil {
+			return err
+		}
+		r.NoUI, r.NoUIReason = noUI, ""
+		if noUI {
+			r.NoUIReason = reason
 		}
 		return writeJSON(path, r)
 	})

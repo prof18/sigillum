@@ -16,6 +16,9 @@ const BlockReason = "sigillum: this task changed files in %s and no proof was se
 	"  sigillum send <files> --summary \"<what changed, one line>\" --agent %s --session %s\n" +
 	"- Not visible (refactor, tests, docs, tooling, backend-only): run\n" +
 	"  sigillum skip \"<reason>\"\n" +
+	"- Only if the whole repository has no user interface at all (a CLI, a library, a server with no app in the repo): run\n" +
+	"  sigillum skip --no-ui \"<reason>\"\n" +
+	"  and sigillum stops asking for proof here. Never use it for an app whose current change is just not visible: use plain skip.\n" +
 	"%s"
 
 // Input is everything Decide needs; the caller loads the state.

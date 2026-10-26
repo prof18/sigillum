@@ -55,3 +55,5 @@ The user reviews your work from their phone. When a task changes something a use
 ## 8. Skip
 
 - Run `sigillum skip "<reason>"` when the change is not visible, or when capture is impossible and fixing that is outside the task.
+- When the repository has no user interface at all (a CLI, a library, a server, infrastructure, a docs or notes repository), run `sigillum skip --no-ui "<reason>"` instead: sigillum then stops asking for proof in this repository. Do not use it for an app whose current change merely happens to be invisible.
+- If a repository marked this way gains a UI, run `sigillum ui on`.

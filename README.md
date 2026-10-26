@@ -17,7 +17,7 @@ agent finishes a task
                                 └─ sigillum wait → APPROVED | FEEDBACK … | NO_FEEDBACK
 ```
 
-If the change is not visible (a refactor, tests, docs), the agent runs `sigillum skip "<reason>"` instead, and the hook lets it finish.
+If the change is not visible (a refactor, tests, docs), the agent runs `sigillum skip "<reason>"` instead, and the hook lets it finish. In a repository with no user interface at all (a CLI, a library, a server), the agent runs `sigillum skip --no-ui "<reason>"` once and the hooks stop asking there; `sigillum ui on` turns them back on.
 
 ## Install
 
@@ -100,7 +100,8 @@ Ad-hoc signed development builds are expected to need the Screen Recording grant
 - `sigillum send <files…> --summary "…"` sends screenshots or recordings to the project's topic with a four-line caption (summary, project · branch · commit, build time and agent, proof id).
 - `sigillum wait [PROOF_ID]` waits for the reply to the latest proof and prints `APPROVED`, a `FEEDBACK` block (text, transcripts, `media:` paths) or `NO_FEEDBACK`.
 - `sigillum inbox` prints unread replies to every proof of this repository (`--peek` keeps them unread).
-- `sigillum skip "<reason>"` marks the current changes as not visible to users.
+- `sigillum skip "<reason>"` marks the current changes as not visible to users; `--no-ui` also marks the whole repository as having no user interface.
+- `sigillum ui` shows whether this repository counts as having a UI; `sigillum ui off "<reason>"` and `sigillum ui on` change it.
 - `sigillum hook <session-start|stop> --agent <claude|codex|pi>` runs the agent hooks (installed for you).
 - `sigillum install <claude|codex|pi|hermes|listener>` and `sigillum uninstall <…>` wire sigillum in and out.
 - `sigillum listen` polls Telegram for replies (telegram backend).

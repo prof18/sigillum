@@ -127,3 +127,23 @@ func TestConcurrentClearRepoLosesNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestSetNoUI(t *testing.T) {
+	p := paths.New(t.TempDir(), func(string) string { return "" })
+	if err := ClearRepo(p, "/repo", "fp1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetNoUI(p, "/repo", true, "a library"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := LoadRepo(p, "/repo")
+	if err != nil || !r.NoUI || r.NoUIReason != "a library" || !r.IsCleared("fp1") {
+		t.Fatalf("repo = %+v, err = %v", r, err)
+	}
+	if err := SetNoUI(p, "/repo", false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := LoadRepo(p, "/repo"); r.NoUI || r.NoUIReason != "" {
+		t.Fatalf("repo = %+v", r)
+	}
+}
