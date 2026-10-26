@@ -120,6 +120,16 @@ myapp = "4242"
 	}
 }
 
+func TestKeychainSatisfiesHermesToken(t *testing.T) {
+	cfg, err := Load(pathsWith(t, "backend = \"hermes\"\nallowed_user_ids = [222222222]\n[hermes]\nchat_id = \"111111111\"\ntoken_keychain = \"sigillum-hermes-bot\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHermesBinDefault(t *testing.T) {
 	cfg, err := Load(pathsWith(t, "backend = \"hermes\"\n"))
 	if err != nil {

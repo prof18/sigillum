@@ -49,13 +49,25 @@ func New(cfg config.Config, project string, d Deps) (Sender, error) {
 	}
 	switch cfg.Backend {
 	case config.BackendHermes:
-		token, err := ReadTokenFile(cfg.Hermes.TokenFile)
+		var token string
+		var err error
+		if cfg.Hermes.TokenKeychain != "" {
+			token, err = ReadKeychain(d.Runner, cfg.Hermes.TokenKeychain)
+		} else {
+			token, err = ReadTokenFile(cfg.Hermes.TokenFile)
+		}
 		if err != nil {
 			return nil, err
 		}
 		return &Telegram{BaseURL: base, Token: token, ChatID: cfg.Hermes.ChatID, HTTP: d.HTTP}, nil
 	case config.BackendTelegram:
 		token := strings.TrimSpace(d.Getenv(cfg.Telegram.TokenEnv))
+		if token == "" && cfg.Telegram.TokenKeychain != "" {
+			var err error
+			if token, err = ReadKeychain(d.Runner, cfg.Telegram.TokenKeychain); err != nil {
+				return nil, err
+			}
+		}
 		if token == "" && cfg.Telegram.TokenFile != "" {
 			var err error
 			if token, err = ReadTokenFile(cfg.Telegram.TokenFile); err != nil {
@@ -63,7 +75,7 @@ func New(cfg config.Config, project string, d Deps) (Sender, error) {
 			}
 		}
 		if token == "" {
-			return nil, fmt.Errorf("set $%s to your bot token, or telegram.token_file", cfg.Telegram.TokenEnv)
+			return nil, fmt.Errorf("set $%s to your bot token, or telegram.token_keychain or telegram.token_file", cfg.Telegram.TokenEnv)
 		}
 		return &Telegram{BaseURL: base, Token: token, ChatID: cfg.Telegram.ChatID, HTTP: d.HTTP}, nil
 	case config.BackendExec:
@@ -89,6 +101,20 @@ func ReadTokenFile(path string) (string, error) {
 	token := strings.TrimSpace(string(data))
 	if token == "" {
 		return "", errors.New("token file is empty")
+	}
+	return token, nil
+}
+
+// ReadKeychain reads a token stored with
+// `security add-generic-password -s <service> -a sigillum -w`.
+func ReadKeychain(r execx.Runner, service string) (string, error) {
+	out, _, err := r.Run(context.Background(), nil, "", "security", "find-generic-password", "-s", service, "-a", "sigillum", "-w")
+	if err != nil {
+		return "", fmt.Errorf("keychain item %q not found or not readable: %w", service, err)
+	}
+	token := strings.TrimSpace(string(out))
+	if token == "" {
+		return "", fmt.Errorf("keychain item %q is empty", service)
 	}
 	return token, nil
 }

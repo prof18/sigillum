@@ -47,16 +47,18 @@ type Config struct {
 // Hermes configures the hermes backend: proof is sent through the Bot API with
 // the Hermes bot's token, and replies come back through the Hermes plugin.
 type Hermes struct {
-	Bin       string `toml:"bin"`
-	ChatID    string `toml:"chat_id"`
-	TokenFile string `toml:"token_file"`
+	Bin           string `toml:"bin"`
+	ChatID        string `toml:"chat_id"`
+	TokenKeychain string `toml:"token_keychain"`
+	TokenFile     string `toml:"token_file"`
 }
 
 // Telegram configures the telegram backend.
 type Telegram struct {
-	TokenEnv  string `toml:"token_env"`
-	TokenFile string `toml:"token_file"`
-	ChatID    string `toml:"chat_id"`
+	TokenEnv      string `toml:"token_env"`
+	TokenKeychain string `toml:"token_keychain"`
+	TokenFile     string `toml:"token_file"`
+	ChatID        string `toml:"chat_id"`
 }
 
 // Exec configures the exec backend.
@@ -101,8 +103,8 @@ func (c Config) Validate() error {
 		if c.Hermes.ChatID == "" {
 			return errors.New("config: hermes.chat_id is required for backend \"hermes\"")
 		}
-		if !filepath.IsAbs(c.Hermes.TokenFile) {
-			return errors.New("config: hermes.token_file must be the absolute path of a file holding the Hermes bot token")
+		if c.Hermes.TokenKeychain == "" && !filepath.IsAbs(c.Hermes.TokenFile) {
+			return errors.New("config: set hermes.token_keychain (a Keychain item) or hermes.token_file (an absolute path) for the Hermes bot token")
 		}
 	case BackendTelegram:
 		if c.Telegram.ChatID == "" {

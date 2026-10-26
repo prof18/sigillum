@@ -31,14 +31,19 @@ stt_command = []
 bin = "hermes"
 # The chat with the Hermes bot.
 chat_id = "111111111"
-# Absolute path to a mode-600 file holding the Hermes bot token. sigillum sends
-# through the Telegram Bot API with it (to create a topic per project); replies
-# still reach sigillum through the Hermes plugin.
-token_file = "/path/to/hermes-bot-token"
+# The Hermes bot token. sigillum sends through the Telegram Bot API with it (to
+# create a topic per project); replies still reach sigillum through the Hermes
+# plugin. Preferred: a Keychain item, created with
+#   security add-generic-password -s sigillum-hermes-bot -a sigillum -w
+token_keychain = "sigillum-hermes-bot"
+# Or an absolute path to a mode-600 file holding the token.
+token_file = ""
 
 [telegram]
 # Environment variable holding the bot token.
 token_env = "SIGILLUM_TELEGRAM_TOKEN"
+# Or a Keychain item (security add-generic-password -s <name> -a sigillum -w).
+token_keychain = ""
 # Or an absolute path to a mode-600 file holding the token (for the listener LaunchAgent).
 token_file = ""
 # The chat (a private chat or a group with topics) that receives proof.

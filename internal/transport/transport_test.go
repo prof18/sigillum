@@ -1,6 +1,8 @@
 package transport
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,5 +53,39 @@ func TestNewPicksBackend(t *testing.T) {
 	_, err := New(config.Config{Backend: config.BackendTelegram, Telegram: config.Telegram{TokenEnv: "NOPE"}}, "p", Deps{Getenv: env})
 	if err == nil || !strings.Contains(err.Error(), "$NOPE") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+type keychainRunner struct{ args []string }
+
+func (k *keychainRunner) Run(_ context.Context, _ []string, _, name string, args ...string) ([]byte, []byte, error) {
+	k.args = append([]string{name}, args...)
+	if args[2] == "missing" {
+		return nil, []byte("The specified item could not be found in the keychain."), errors.New("exit status 44")
+	}
+	return []byte(fakeToken + "\n"), nil, nil
+}
+
+func TestKeychainToken(t *testing.T) {
+	r := &keychainRunner{}
+	cfg := config.Config{Backend: config.BackendHermes, Hermes: config.Hermes{ChatID: "1", TokenKeychain: "sigillum-hermes-bot"}}
+	s, err := New(cfg, "p", Deps{Runner: r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg := s.(*Telegram); tg.Token != fakeToken {
+		t.Fatalf("token = %q", tg.Token)
+	}
+	want := []string{"security", "find-generic-password", "-s", "sigillum-hermes-bot", "-a", "sigillum", "-w"}
+	if strings.Join(r.args, " ") != strings.Join(want, " ") {
+		t.Fatalf("args = %v", r.args)
+	}
+	cfg.Hermes.TokenKeychain = "missing"
+	if _, err := New(cfg, "p", Deps{Runner: r}); err == nil || !strings.Contains(err.Error(), "keychain item \"missing\"") || strings.Contains(err.Error(), fakeToken) {
+		t.Fatalf("err = %v", err)
+	}
+	tcfg := config.Config{Backend: config.BackendTelegram, Telegram: config.Telegram{ChatID: "1", TokenEnv: "NOPE", TokenKeychain: "sigillum-bot"}}
+	if _, err := New(tcfg, "p", Deps{Runner: r, Getenv: func(string) string { return "" }}); err != nil {
+		t.Fatal(err)
 	}
 }
