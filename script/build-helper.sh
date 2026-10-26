@@ -26,8 +26,11 @@ bin="$("${build[@]}" --show-bin-path)/SigillumCapture"
 
 app=helper/build/SigillumCapture.app
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/SigillumCapture"
+# The icon is drawn by script/make-icon.swift; regenerate AppIcon.icns with
+# script/make-icon.sh when the drawing changes.
+cp helper/Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cat >"$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -35,6 +38,7 @@ cat >"$app/Contents/Info.plist" <<EOF
 <dict>
   <key>CFBundleIdentifier</key><string>com.prof18.sigillum.capture</string>
   <key>CFBundleExecutable</key><string>SigillumCapture</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleName</key><string>SigillumCapture</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
