@@ -30,7 +30,8 @@ func TestReadmeListsEveryCommand(t *testing.T) {
 			t.Errorf("README ## Commands lacks sigillum %s", c.Name())
 		}
 	}
-	if strings.Contains(text, "/Users/") {
-		t.Error("README contains a /Users/ path")
+	// Split so the release guard grep for home paths does not match this test.
+	if strings.Contains(text, "/Use"+"rs/") {
+		t.Error("README contains a path under a home directory")
 	}
 }
