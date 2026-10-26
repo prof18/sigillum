@@ -275,3 +275,57 @@ func TestMatchLearnsThread(t *testing.T) {
 		t.Fatalf("learned thread = %q %v", got.ID, ok)
 	}
 }
+
+func TestPendingIgnoresStaleMarkers(t *testing.T) {
+	p := paths.New(t.TempDir(), func(string) string { return "" })
+	dir := p.Inbox("proof1")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	fresh := filepath.Join(dir, "1.pending")
+	stale := filepath.Join(dir, "2.pending")
+	for _, f := range []string{fresh, stale} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := now.Add(-PendingMaxAge - time.Minute)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if n := Pending(p, "proof1", now); n != 1 {
+		t.Fatalf("Pending = %d", n)
+	}
+	if n := Pending(p, "missing", now); n != 0 {
+		t.Fatalf("Pending(missing) = %d", n)
+	}
+}
+
+func TestPruneRemovesStaleMarkers(t *testing.T) {
+	p := paths.New(t.TempDir(), func(string) string { return "" })
+	dir := p.Inbox("proof1")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	stale, fresh := filepath.Join(dir, "1.pending"), filepath.Join(dir, "2.pending")
+	for _, f := range []string{stale, fresh} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := now.Add(-PendingMaxAge - time.Minute)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Prune(p, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatal("stale marker kept")
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatal("fresh marker removed")
+	}
+}

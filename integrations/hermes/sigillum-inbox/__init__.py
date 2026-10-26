@@ -27,8 +27,9 @@ MEDIA_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".ogg", ".oga", ".m4a", 
 AUDIO_EXTS = {".ogg", ".oga", ".m4a", ".mp3"}
 NOT_TRANSCRIBED = "[voice note, not transcribed]"
 
-# Tests replace this; None resolves Hermes's transcriber on first use.
+# Tests replace these; None resolves Hermes's transcribers on first use.
 TRANSCRIBE = None
+FALLBACK = None
 
 _TIME_RE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$")
 
@@ -146,11 +147,18 @@ def match(state: str, topics: dict, chat_id: str, reply_to: str, thread: str):
 
 
 def transcribe(path: str) -> str:
-    fn = TRANSCRIBE
+    """Transcribe exactly as Hermes's gateway does for its own voice messages:
+    the configured STT with source "gateway", then local STT if that fails."""
+    fn, fallback = TRANSCRIBE, FALLBACK
     if fn is None:
         from tools.transcription_tools import transcribe_audio as fn
     try:
-        result = fn(path)
+        result = fn(path, None, "gateway")
+        if not (result or {}).get("success"):
+            if fallback is None and TRANSCRIBE is None:
+                from tools.transcription_tools import transcribe_audio_local_fallback as fallback
+            if fallback is not None:
+                result = fallback(path)
     except Exception:
         log.exception("sigillum-inbox: transcription failed")
         return NOT_TRANSCRIBED
@@ -226,12 +234,25 @@ def store(state: str, proof: dict, event, source) -> None:
         write_entry(inbox, entry, nanos)
         return
 
+    # Tell `sigillum wait` a reply is on its way while the voice note is
+    # transcribed, so it does not return with only the earlier messages.
+    marker = os.path.join(inbox, f"{nanos}.pending")
+    with open(marker, "w", encoding="utf-8"):
+        pass
+
     def finish():
         try:
             entry["text"] = "\n".join(texts + [transcribe(p) for p in audio])
             write_entry(inbox, entry, nanos)
         except Exception:
             log.exception("sigillum-inbox: could not store a voice reply")
+        finally:
+            try:
+                os.unlink(marker)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                log.exception("sigillum-inbox: could not remove %s", marker)
 
     spawn(finish)
 

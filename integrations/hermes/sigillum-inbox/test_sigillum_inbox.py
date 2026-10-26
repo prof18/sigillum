@@ -148,14 +148,14 @@ class PluginTest(Base):
 
     def test_audio_mp3_keeps_its_extension(self):
         # Hermes caches Telegram audio as .mp3; its transcriber rejects .bin.
-        self.assertEqual(self.voice(lambda _p: {"success": True, "transcript": "hi"}, "audio.mp3", "audio/mp3"), "[voice] hi")
+        self.assertEqual(self.voice(lambda _p, *_a: {"success": True, "transcript": "hi"}, "audio.mp3", "audio/mp3"), "[voice] hi")
 
     def test_transcription_does_not_block_the_hook(self):
         # pre_gateway_dispatch runs on Hermes's event loop; a slow STT call
         # must not hold it.
         release = threading.Event()
 
-        def slow(_p):
+        def slow(_p, *_a):
             self.assertTrue(release.wait(5))
             return {"success": True, "transcript": "late"}
 
@@ -175,18 +175,56 @@ class PluginTest(Base):
     def test_voice_transcribed(self):
         seen = []
 
-        def ok(path):
+        def ok(path, *_a):
             seen.append(path)
             return {"success": True, "transcript": "move it left"}
 
         self.assertEqual(self.voice(ok), "[voice] move it left")
         self.assertEqual(Path(seen[0]).parent, self.state / "inbox" / "a-new")
 
+    def test_voice_pending_marker_while_transcribing(self):
+        inbox = self.state / "inbox" / "a-new"
+        during = []
+
+        def check(_path, *_a):
+            during.append(sorted(p.name for p in inbox.glob("*.pending")))
+            return {"success": True, "transcript": "ok then"}
+
+        self.assertEqual(self.voice(check), "[voice] ok then")
+        self.assertEqual(len(during[0]), 1, "no .pending marker while transcribing")
+        self.assertEqual(list(inbox.glob("*.pending")), [], "marker left behind")
+
+    def test_voice_marker_removed_when_store_fails(self):
+        inbox = self.state / "inbox" / "a-new"
+
+        def boom(_path, *_a):
+            raise RuntimeError("no provider")
+
+        with self.assertLogs("sigillum-inbox", "ERROR"):
+            self.voice(boom)
+        self.assertEqual(list(inbox.glob("*.pending")), [])
+
+    def test_voice_uses_gateway_settings_and_local_fallback(self):
+        calls = []
+
+        def configured(path, model, source):
+            calls.append(("configured", model, source))
+            return {"success": False, "transcript": "", "error": "provider down"}
+
+        def local(path):
+            calls.append(("local",))
+            return {"success": True, "transcript": "sposta a sinistra"}
+
+        plugin.FALLBACK = local
+        self.addCleanup(setattr, plugin, "FALLBACK", None)
+        self.assertEqual(self.voice(configured), "[voice] sposta a sinistra")
+        self.assertEqual(calls, [("configured", None, "gateway"), ("local",)])
+
     def test_voice_failure_result(self):
-        self.assertEqual(self.voice(lambda _p: {"success": False, "transcript": ""}), "[voice note, not transcribed]")
+        self.assertEqual(self.voice(lambda _p, *_a: {"success": False, "transcript": ""}), "[voice note, not transcribed]")
 
     def test_voice_transcriber_raises(self):
-        def boom(_p):
+        def boom(_p, *_a):
             raise RuntimeError("no provider")
 
         with self.assertLogs("sigillum-inbox", "ERROR"):

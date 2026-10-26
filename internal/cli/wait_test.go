@@ -3,6 +3,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,8 +75,12 @@ func TestWaitApproval(t *testing.T) {
 	if code != ExitOK || out != "APPROVED\n" {
 		t.Fatalf("exit=%d out=%q", code, out)
 	}
-	// Two polls, then the 3 s settle for albums.
-	if len(clock.slept) != 3 || clock.slept[0] != 2*time.Second || clock.slept[2] != 3*time.Second {
+	// Two polls, then quiet polls until replyQuiet passes with nothing new.
+	var total time.Duration
+	for _, s := range clock.slept[2:] {
+		total += s
+	}
+	if clock.slept[0] != 2*time.Second || total != replyQuiet {
 		t.Fatalf("slept = %v", clock.slept)
 	}
 	if left, _ := inbox.Unread(d.Paths, "20261026T101500Z-a1b2c3"); len(left) != 0 {
@@ -85,7 +92,7 @@ func TestWaitFeedbackCollectsAlbum(t *testing.T) {
 	d, clock, _ := waitDeps(t, hermesConfig)
 	writeEntry(t, d, inbox.Entry{Text: "the button is clipped", Media: []string{"/abs/inbox/1-0.jpg"}, ReceivedAt: clock.now})
 	clock.onSleep = func(now time.Time) {
-		if now.Sub(time.Date(2026, 10, 26, 10, 15, 0, 0, time.UTC)) == 3*time.Second {
+		if now.Sub(time.Date(2026, 10, 26, 10, 15, 0, 0, time.UTC)) == 4*time.Second {
 			writeEntry(t, d, inbox.Entry{Media: []string{"/abs/inbox/2-0.jpg"}, ReceivedAt: now})
 			writeEntry(t, d, inbox.Entry{Reaction: "👎", ReceivedAt: now.Add(time.Nanosecond)})
 		}
@@ -183,5 +190,88 @@ func TestPruneRunsBeforeCommands(t *testing.T) {
 	}
 	if all, _ := inbox.All(d.Paths, "20261026T101500Z-a1b2c3"); len(all) != 0 {
 		t.Fatalf("old read entry kept: %+v", all)
+	}
+}
+
+func TestWaitCollectsLateVoiceNote(t *testing.T) {
+	d, clock, _ := waitDeps(t, hermesConfig)
+	start := clock.now
+	writeEntry(t, d, inbox.Entry{Media: []string{"/abs/inbox/1-0.jpg"}, ReceivedAt: start})
+	clock.onSleep = func(now time.Time) {
+		if now.Sub(start) == 8*time.Second {
+			writeEntry(t, d, inbox.Entry{Text: "[voice] make it bigger", ReceivedAt: now})
+		}
+	}
+	out, code := runOut(t, d, "wait", "20261026T101500Z-a1b2c3")
+	want := "FEEDBACK\n[voice] make it bigger\nmedia: /abs/inbox/1-0.jpg\n"
+	if code != ExitOK || out != want {
+		t.Fatalf("exit=%d out=%q", code, out)
+	}
+}
+
+func TestWaitHoldsWhileTranscriptionIsPending(t *testing.T) {
+	d, clock, _ := waitDeps(t, hermesConfig)
+	start := clock.now
+	id := "20261026T101500Z-a1b2c3"
+	writeEntry(t, d, inbox.Entry{Media: []string{"/abs/inbox/1-0.jpg"}, ReceivedAt: start})
+	marker := pendingMarker(t, d, id, start)
+	clock.onSleep = func(now time.Time) {
+		if now.Sub(start) == 40*time.Second {
+			writeEntry(t, d, inbox.Entry{Text: "[voice] slow model", ReceivedAt: now})
+			_ = os.Remove(marker)
+		}
+	}
+	out, code := runOut(t, d, "wait", id)
+	if code != ExitOK || !strings.Contains(out, "[voice] slow model") {
+		t.Fatalf("exit=%d out=%q", code, out)
+	}
+}
+
+func TestWaitStopsAtCollectCap(t *testing.T) {
+	d, clock, _ := waitDeps(t, hermesConfig)
+	start := clock.now
+	id := "20261026T101500Z-a1b2c3"
+	writeEntry(t, d, inbox.Entry{Text: "first", ReceivedAt: start})
+	pendingMarker(t, d, id, start)
+	out, code := runOut(t, d, "wait", id)
+	if code != ExitOK || out != "FEEDBACK\nfirst\n" {
+		t.Fatalf("exit=%d out=%q", code, out)
+	}
+	if waited := clock.now.Sub(start); waited < replyCollectMax || waited > replyCollectMax+waitPoll {
+		t.Fatalf("waited %v", waited)
+	}
+}
+
+// pendingMarker writes a fresh ".pending" marker dated at the fake clock's time.
+func pendingMarker(t *testing.T, d Deps, id string, at time.Time) string {
+	t.Helper()
+	marker := filepath.Join(d.Paths.Inbox(id), "1.pending")
+	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(marker, at, at); err != nil {
+		t.Fatal(err)
+	}
+	return marker
+}
+
+func TestWaitExtendsDeadlineForPendingFirstReply(t *testing.T) {
+	d, clock, _ := waitDeps(t, hermesConfig)
+	start := clock.now
+	id := "20261026T101500Z-a1b2c3"
+	clock.onSleep = func(now time.Time) {
+		if elapsed := now.Sub(start); elapsed == 50*time.Second {
+			pendingMarker(t, d, id, now)
+		} else if elapsed == 80*time.Second {
+			writeEntry(t, d, inbox.Entry{Text: "[voice] only a voice note", ReceivedAt: now})
+			_ = os.Remove(filepath.Join(d.Paths.Inbox(id), "1.pending"))
+		}
+	}
+	out, code := runOut(t, d, "wait", id, "--timeout", "1m")
+	if code != ExitOK || out != "FEEDBACK\n[voice] only a voice note\n" {
+		t.Fatalf("exit=%d out=%q", code, out)
 	}
 }

@@ -19,9 +19,12 @@ import (
 // Polling of `sigillum wait`.
 const (
 	waitPoll = 2 * time.Second
-	// albumSettle is how long wait keeps collecting after the first reply,
-	// because an album arrives as several messages.
-	albumSettle = 3 * time.Second
+	// replyQuiet is how long the inbox must stay unchanged, with no voice note
+	// still being transcribed, before wait returns: a reply often arrives as
+	// several messages (an album, a photo then a voice note).
+	replyQuiet = 10 * time.Second
+	// replyCollectMax caps collecting after the first reply.
+	replyCollectMax = 90 * time.Second
 )
 
 func newWait(d Deps) *cobra.Command {
@@ -94,31 +97,62 @@ func targetProof(ctx context.Context, d Deps, args []string, dir string) (proof.
 	return rec, nil
 }
 
-// pollInbox returns the unread entries once some arrive (plus whatever arrives
-// during albumSettle), or nil when timeout passes first.
+// pollInbox returns the unread entries once some arrive, collecting until the
+// inbox has been quiet for replyQuiet with nothing pending (capped at
+// replyCollectMax), or nil when timeout passes first.
 func pollInbox(ctx context.Context, d Deps, proofID string, timeout time.Duration) ([]inbox.Entry, error) {
 	sleep := d.Sleep
 	if sleep == nil {
 		sleep = realSleep
 	}
 	deadline := d.Now().Add(timeout)
+	extended := false
 	for {
 		entries, err := inbox.Unread(d.Paths, proofID)
 		if err != nil {
 			return nil, err
 		}
 		if len(entries) > 0 {
-			if err := sleep(ctx, albumSettle); err != nil {
-				return nil, err
-			}
-			return inbox.Unread(d.Paths, proofID)
+			return collect(ctx, d, sleep, proofID, len(entries))
 		}
 		left := deadline.Sub(d.Now())
 		if left <= 0 {
+			// A voice reply still being transcribed gets one extension, so a
+			// slow transcription cannot turn a reply into NO_FEEDBACK.
+			if !extended && inbox.Pending(d.Paths, proofID, d.Now()) > 0 {
+				deadline, extended = deadline.Add(replyCollectMax), true
+				continue
+			}
 			return nil, nil
 		}
 		if err := sleep(ctx, min(waitPoll, left)); err != nil {
 			return nil, err
+		}
+	}
+}
+
+// collect keeps polling after the first reply until the inbox is quiet.
+func collect(ctx context.Context, d Deps, sleep func(context.Context, time.Duration) error, proofID string, seen int) ([]inbox.Entry, error) {
+	first := d.Now()
+	lastChange := first
+	for {
+		if err := sleep(ctx, waitPoll); err != nil {
+			return nil, err
+		}
+		now := d.Now()
+		// Markers before entries: the plugin writes an entry before removing
+		// its marker, so with no marker seen first the read below has every entry.
+		pending := inbox.Pending(d.Paths, proofID, now)
+		entries, err := inbox.Unread(d.Paths, proofID)
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) != seen {
+			seen, lastChange = len(entries), now
+		}
+		quiet := now.Sub(lastChange) >= replyQuiet && pending == 0
+		if quiet || now.Sub(first) >= replyCollectMax {
+			return entries, nil
 		}
 	}
 }

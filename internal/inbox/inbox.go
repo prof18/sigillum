@@ -232,6 +232,18 @@ func Prune(p paths.Paths, now time.Time) error {
 			}
 			keep(os.Remove(e.path))
 		}
+		// A marker older than PendingMaxAge belongs to a writer that died
+		// mid-transcription; it would otherwise keep the dir forever.
+		if files, err := os.ReadDir(p.Inbox(d.Name())); err == nil {
+			for _, f := range files {
+				if !strings.HasSuffix(f.Name(), ".pending") {
+					continue
+				}
+				if info, err := f.Info(); err == nil && now.Sub(info.ModTime()) > PendingMaxAge {
+					keep(os.Remove(filepath.Join(p.Inbox(d.Name()), f.Name())))
+				}
+			}
+		}
 		// A writer creates the dir before its entry; leave recently touched
 		// dirs alone so it never loses the dir in between.
 		dir := p.Inbox(d.Name())
@@ -258,4 +270,29 @@ func Prune(p paths.Paths, now time.Time) error {
 		keep(os.Remove(filepath.Join(p.Sessions(), s.Name())))
 	}
 	return first
+}
+
+// PendingMaxAge is how long a ".pending" marker counts: a writer that died
+// mid-transcription must not hold wait open forever.
+const PendingMaxAge = 10 * time.Minute
+
+// Pending counts the replies of a proof that a writer announced with a
+// "<n>.pending" marker (a voice note being transcribed) but has not written yet.
+func Pending(p paths.Paths, proofID string, now time.Time) int {
+	files, err := os.ReadDir(p.Inbox(proofID))
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, f := range files {
+		if !strings.HasSuffix(f.Name(), ".pending") {
+			continue
+		}
+		info, err := f.Info()
+		if err != nil || now.Sub(info.ModTime()) > PendingMaxAge {
+			continue
+		}
+		n++
+	}
+	return n
 }
