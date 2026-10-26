@@ -71,7 +71,7 @@ func NewRoot(d Deps) *cobra.Command {
 			logfile.Event(d.Paths.Log(), d.Now(), "prune_error", "err", err.Error())
 		}
 	}
-	root.AddCommand(newVersion(d), newSend(d), newCapture(d), newRecord(d), newHook(d), newSkip(d), newWait(d), newInbox(d), newInstall(d), newUninstall(d))
+	root.AddCommand(newVersion(d), newSend(d), newCapture(d), newRecord(d), newHook(d), newSkip(d), newWait(d), newInbox(d), newListen(d), newInstall(d), newUninstall(d))
 	return root
 }
 

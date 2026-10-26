@@ -61,21 +61,9 @@ func New(cfg config.Config, project string, d Deps) (Sender, error) {
 		}
 		return &Telegram{BaseURL: base, Token: token, ChatID: cfg.Hermes.ChatID, HTTP: d.HTTP}, nil
 	case config.BackendTelegram:
-		token := strings.TrimSpace(d.Getenv(cfg.Telegram.TokenEnv))
-		if token == "" && cfg.Telegram.TokenKeychain != "" {
-			var err error
-			if token, err = ReadKeychain(d.Runner, cfg.Telegram.TokenKeychain); err != nil {
-				return nil, err
-			}
-		}
-		if token == "" && cfg.Telegram.TokenFile != "" {
-			var err error
-			if token, err = ReadTokenFile(cfg.Telegram.TokenFile); err != nil {
-				return nil, err
-			}
-		}
-		if token == "" {
-			return nil, fmt.Errorf("set $%s to your bot token, or telegram.token_keychain or telegram.token_file", cfg.Telegram.TokenEnv)
+		token, err := TelegramToken(cfg, d.Runner, d.Getenv)
+		if err != nil {
+			return nil, err
 		}
 		return &Telegram{BaseURL: base, Token: token, ChatID: cfg.Telegram.ChatID, HTTP: d.HTTP}, nil
 	case config.BackendExec:
@@ -83,6 +71,31 @@ func New(cfg config.Config, project string, d Deps) (Sender, error) {
 	default:
 		return nil, fmt.Errorf("unknown backend %q", cfg.Backend)
 	}
+}
+
+// TelegramToken resolves the telegram backend's bot token: the environment
+// variable named by token_env, else the Keychain item, else the token file.
+func TelegramToken(cfg config.Config, r execx.Runner, getenv func(string) string) (string, error) {
+	token := ""
+	if getenv != nil {
+		token = strings.TrimSpace(getenv(cfg.Telegram.TokenEnv))
+	}
+	if token == "" && cfg.Telegram.TokenKeychain != "" {
+		var err error
+		if token, err = ReadKeychain(r, cfg.Telegram.TokenKeychain); err != nil {
+			return "", err
+		}
+	}
+	if token == "" && cfg.Telegram.TokenFile != "" {
+		var err error
+		if token, err = ReadTokenFile(cfg.Telegram.TokenFile); err != nil {
+			return "", err
+		}
+	}
+	if token == "" {
+		return "", fmt.Errorf("set $%s to your bot token, or telegram.token_keychain or telegram.token_file", cfg.Telegram.TokenEnv)
+	}
+	return token, nil
 }
 
 // ReadTokenFile reads a one-line token from a file nobody else can read.

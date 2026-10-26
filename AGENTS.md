@@ -44,10 +44,12 @@ internal/memory/     per-repo memory of the captures that worked
 internal/gitfp/      working-tree fingerprint (git tree id through a temp index)
 internal/session/    enforcement state: session baselines and blocks, repo clears
 internal/inbox/      reply entries per proof, approval/feedback classification, matching, pruning
+internal/telegramlisten/  `sigillum listen`: Bot API long-poll for the telegram backend
 internal/hook/       stop decision, block reason, hook stdin parsing
 internal/install/    install/uninstall for claude (plugin), codex (hooks.json), pi (extension)
 assets.go            root package: embeds the skill and the Pi extension
 skills/sigillum/     the skill every agent gets
 integrations/pi/     the Pi extension (@SIGILLUM_BIN@ filled in at install)
+integrations/hermes/sigillum-inbox/  Hermes plugin (Python stdlib): proof-topic replies and reactions → inbox
 .claude-plugin/ hooks/  the repo is a Claude Code plugin marketplace
 ```
