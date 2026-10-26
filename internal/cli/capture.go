@@ -261,6 +261,9 @@ func (d Deps) shoot(ctx context.Context, platform, out string, take func(string)
 		return err
 	}
 	logfile.Event(d.Paths.Log(), d.Now(), "capture", "platform", platform, "out", path)
+	if err := markMade(d.Paths, path); err != nil {
+		logfile.Event(d.Paths.Log(), d.Now(), "made-failed", "error", err.Error())
+	}
 	d.remember(ctx, ".", e)
 	_, err = fmt.Fprintln(d.Stdout, path)
 	return err
@@ -272,7 +275,7 @@ func (d Deps) remember(ctx context.Context, dir string, e memory.Entry) {
 	if err != nil {
 		return
 	}
-	if err := memory.Remember(d.Paths, info.Root, e, d.Now()); err != nil {
+	if err := memory.Remember(d.Paths, info.MainRoot, e, d.Now()); err != nil {
 		logfile.Event(d.Paths.Log(), d.Now(), "memory-failed", "error", err.Error())
 	}
 }
@@ -288,7 +291,7 @@ func newCaptureSuggest(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			line := memory.Line(d.Paths, info.Root)
+			line := memory.Line(d.Paths, info.MainRoot)
 			if line == "" {
 				line = "no capture remembered for this repo"
 			}
@@ -453,6 +456,9 @@ func newRecordStop(d Deps) *cobra.Command {
 				return err
 			}
 			logfile.Event(d.Paths.Log(), d.Now(), "record-stop", "platform", platform, "id", st.ID, "out", path)
+			if err := markMade(d.Paths, path); err != nil {
+				logfile.Event(d.Paths.Log(), d.Now(), "made-failed", "error", err.Error())
+			}
 			if dir := st.Meta["dir"]; dir != "" {
 				d.remember(cmd.Context(), dir, memory.Entry{Platform: platform, Command: st.Meta["command"],
 					Device: st.Meta["device"], URL: st.Meta["url"], Launch: st.Meta["launch"], AppID: st.Meta["app_id"]})

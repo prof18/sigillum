@@ -11,7 +11,7 @@ agent finishes a task
   └─ stop hook (sigillum hook stop): files changed and no proof yet? → block with instructions
        └─ agent builds and runs the app
             └─ sigillum capture / record  (iOS simulator, Android device, web page, macOS window)
-                 └─ sigillum send  → Telegram topic "<project>" (one topic per repository)
+                 └─ sigillum send  → Telegram topic "<project>" (one topic per repository; worktrees share their main repository's topic)
                       └─ you reply: "ok", 👍, an annotated photo, a voice note
                            └─ Hermes plugin or sigillum listen → inbox (~/.local/state/sigillum/inbox)
                                 └─ sigillum wait → APPROVED | FEEDBACK … | NO_FEEDBACK
@@ -97,7 +97,7 @@ Ad-hoc signed development builds are expected to need the Screen Recording grant
 
 - `sigillum capture <ios|android|web|desktop>` takes a screenshot; `sigillum capture suggest` prints the captures that worked before in this repository.
 - `sigillum record start <platform>` and `sigillum record stop <platform>` record a video of up to 30 seconds.
-- `sigillum send <files…> --summary "…"` sends screenshots or recordings to the project's topic with a four-line caption (summary, project · branch · commit, build time and agent, proof id).
+- `sigillum send <files…> --summary "…"` sends screenshots or recordings to the project's topic with a four-line caption (summary, project · branch · commit, build time and agent, proof id). When `--agent` is set, every file must come from `sigillum capture` or `sigillum record`; `--offscreen "<why>"` allows an offscreen render and labels the caption.
 - `sigillum wait [PROOF_ID]` waits for the reply to the latest proof and prints `APPROVED`, a `FEEDBACK` block (text, transcripts, `media:` paths) or `NO_FEEDBACK`.
 - `sigillum inbox` prints unread replies to every proof of this repository (`--peek` keeps them unread).
 - `sigillum skip "<reason>"` marks the current changes as not visible to users; `--no-ui` also marks the whole repository as having no user interface.

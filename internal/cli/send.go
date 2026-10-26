@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -21,7 +23,7 @@ import (
 )
 
 func newSend(d Deps) *cobra.Command {
-	var summary, agent, session, builtAt, dir string
+	var summary, agent, session, builtAt, dir, offscreen string
 	cmd := &cobra.Command{
 		Use:   "send FILE...",
 		Short: "Send screenshots or recordings to the project's Telegram topic",
@@ -35,6 +37,15 @@ func newSend(d Deps) *cobra.Command {
 			if len(files) > media.MaxFilesPerProof {
 				return usageError{fmt.Errorf("at most %d files per send", media.MaxFilesPerProof)}
 			}
+			offscreen = strings.TrimSpace(offscreen)
+			if agent != "manual" && offscreen == "" {
+				if err := requireCaptures(d, files); err != nil {
+					return err
+				}
+			}
+			if offscreen != "" {
+				summary = "[offscreen render: " + offscreen + "] " + summary
+			}
 			return runSend(cmd, d, sendInput{files: files, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir})
 		},
 	}
@@ -44,7 +55,30 @@ func newSend(d Deps) *cobra.Command {
 	f.StringVar(&session, "session", "", "agent session id")
 	f.StringVar(&builtAt, "built-at", "", "when the build finished (RFC3339)")
 	f.StringVar(&dir, "dir", ".", "a directory inside the repository")
+	f.StringVar(&offscreen, "offscreen", "", "agents only: why the real app could not be captured; the caption says it is an offscreen render")
 	return cmd
+}
+
+// requireCaptures makes agents send what `sigillum capture` and `sigillum
+// record` produced (the whole simulator, device, page or window), not a
+// component they rendered themselves.
+func requireCaptures(d Deps, files []string) error {
+	dir, err := absResolved(d.Paths.Captures())
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		abs, err := absResolved(f)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(abs, dir+string(filepath.Separator)) || wasMade(d.Paths, abs) {
+			continue
+		}
+		return usageError{fmt.Errorf("%s was not made by `sigillum capture` or `sigillum record`: capture the real running app with them, "+
+			"or, only if the real app cannot be captured, pass --offscreen \"<why>\"", f)}
+	}
+	return nil
 }
 
 type sendInput struct {

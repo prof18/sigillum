@@ -138,7 +138,7 @@ func runHook(ctx context.Context, d Deps, event, agent, sessionID, cwd string) (
 		}
 		dec := hook.Decide(hook.Input{
 			Enabled: true, Agent: agent, SessionID: sessionID, Root: root, FP: fp,
-			Session: s, HasSession: has, Repo: repo, MemoryLine: memory.Line(d.Paths, root),
+			Session: s, HasSession: has, Repo: repo, MemoryLine: memoryLine(ctx, d, root),
 		})
 		if dec.Save {
 			if err := session.SaveSession(d.Paths, dec.Session); err != nil {
@@ -184,4 +184,14 @@ func hookStdin(r io.Reader) io.Reader {
 		}
 	}
 	return r
+}
+
+// memoryLine reads capture memory under the repository's main root, which
+// every worktree shares.
+func memoryLine(ctx context.Context, d Deps, root string) string {
+	mainRoot, err := project.MainRoot(ctx, d.Runner, root)
+	if err != nil {
+		mainRoot = root
+	}
+	return memory.Line(d.Paths, mainRoot)
 }

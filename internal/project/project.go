@@ -13,7 +13,10 @@ import (
 // Info describes a repository at its current state.
 type Info struct {
 	Root, Name, Branch, SHA string
-	Dirty                   bool
+	// MainRoot identifies the repository across its worktrees: the main
+	// checkout's root, or the bare or submodule git dir when there is none.
+	MainRoot string
+	Dirty    bool
 }
 
 // ErrNotRepo is returned outside a git work tree.
@@ -29,7 +32,8 @@ func Resolve(ctx context.Context, r execx.Runner, dir string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	info := Info{Root: root, Name: filepath.Base(root)}
+	mainRoot, name := mainIdentity(ctx, r, dir, root)
+	info := Info{Root: root, Name: name, MainRoot: mainRoot}
 	info.Branch, _ = git("rev-parse", "--abbrev-ref", "HEAD")
 	// A repository without commits has no HEAD; leave the SHA empty.
 	info.SHA, _ = git("rev-parse", "--verify", "-q", "HEAD")
@@ -53,6 +57,43 @@ func Root(ctx context.Context, r execx.Runner, dir string) (string, error) {
 		root = resolved
 	}
 	return root, nil
+}
+
+// MainRoot returns the identity shared by every worktree of the repository
+// containing dir (see Info.MainRoot).
+func MainRoot(ctx context.Context, r execx.Runner, dir string) (string, error) {
+	root, err := Root(ctx, r, dir)
+	if err != nil {
+		return "", err
+	}
+	mainRoot, _ := mainIdentity(ctx, r, dir, root)
+	return mainRoot, nil
+}
+
+// mainIdentity names the project after its main repository, so every worktree
+// (an agent's .claude/worktrees/<task>, a `git worktree add` checkout) shares
+// one project, one Telegram topic and one capture memory.
+func mainIdentity(ctx context.Context, r execx.Runner, dir, root string) (mainRoot, name string) {
+	out, _, err := r.Run(ctx, nil, "", "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common := filepath.Clean(strings.TrimSpace(string(out)))
+	if err != nil || common == "." {
+		return root, filepath.Base(root)
+	}
+	if resolved, err := filepath.EvalSymlinks(common); err == nil {
+		common = resolved
+	}
+	base := filepath.Base(common)
+	switch {
+	case base == ".git":
+		return filepath.Dir(common), filepath.Base(filepath.Dir(common))
+	case strings.Contains(common, string(filepath.Separator)+filepath.Join(".git", "modules")+string(filepath.Separator)):
+		// A submodule: its git dir lives in the superproject's .git/modules/<name>.
+		return common, base
+	default:
+		// A bare repository (or a separate git dir), whatever its name: every
+		// worktree points at it, so it is the identity.
+		return common, strings.TrimSuffix(base, ".git")
+	}
 }
 
 // TopicName turns a project name into a Telegram topic name: ':' would split a

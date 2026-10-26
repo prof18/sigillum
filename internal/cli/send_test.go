@@ -128,7 +128,7 @@ func TestSendSavesProofAndTopic(t *testing.T) {
 	s := &fakeSender{ids: []string{"987"}}
 	d := sendDeps(t, hermesConfig, s)
 	out := d.Stdout.(interface{ String() string })
-	code := Execute(d, []string{"send", pngFile(t), "--summary", "new picker", "--agent", "claude", "--session", "sess-1", "--built-at", "2026-10-26T10:14:00Z", "--dir", repo})
+	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "new picker", "--agent", "claude", "--session", "sess-1", "--built-at", "2026-10-26T10:14:00Z", "--dir", repo})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -217,5 +217,84 @@ func TestConcurrentFirstSendsCreateOneTopic(t *testing.T) {
 	wg.Wait()
 	if n := s.topics.Load(); n != 1 {
 		t.Fatalf("topics created = %d", n)
+	}
+}
+
+// capturedPNG writes a screenshot where `sigillum capture` would put it.
+func capturedPNG(t *testing.T, d Deps) string {
+	t.Helper()
+	if err := os.MkdirAll(d.Paths.Captures(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(pngFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(d.Paths.Captures(), "desktop-20261026T101500Z-a1b2c3.png")
+	if err := os.WriteFile(path, src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAgentSendNeedsARealCapture(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "claude", "--dir", repo})
+	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "sigillum capture") {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if len(s.sent) != 0 {
+		t.Fatal("sent a file that sigillum did not capture")
+	}
+	// A manual send can attach anything.
+	if code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--dir", repo}); code != ExitOK {
+		t.Fatalf("manual send exit = %d", code)
+	}
+}
+
+func TestAgentSendOffscreenIsLabelled(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "RTL layout", "--agent", "codex", "--offscreen", "screen is locked", "--dir", repo})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if !strings.HasPrefix(s.captions[0], "[offscreen render: screen is locked] RTL layout") {
+		t.Fatalf("caption = %q", s.captions[0])
+	}
+}
+
+func TestAgentSendAcceptsCaptureOutPaths(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	out := filepath.Join(t.TempDir(), "shot.png")
+	src, _ := os.ReadFile(pngFile(t))
+	if err := os.WriteFile(out, src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := markMade(d.Paths, out); err != nil {
+		t.Fatal(err)
+	}
+	if code := Execute(d, []string{"send", out, "--summary", "x", "--agent", "pi", "--dir", repo}); code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+}
+
+func TestAgentSendWithRelativeStateDir(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	if err := os.MkdirAll(d.Paths.State, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Dir(d.Paths.State))
+	d.Paths.State = filepath.Base(d.Paths.State)
+	shot := capturedPNG(t, d)
+	if code := Execute(d, []string{"send", shot, "--summary", "x", "--agent", "pi", "--dir", repo}); code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 }
