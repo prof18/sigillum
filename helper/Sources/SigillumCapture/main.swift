@@ -1,3 +1,4 @@
+import AppKit
 import CaptureCore
 import Foundation
 
@@ -22,6 +23,13 @@ do {
 } catch {
     finish("error: \(error)", result: Arguments.resultPath(in: argv))
 }
+
+// ScreenCaptureKit and CoreGraphics need a window server connection
+// (SCShareableContent.info(for:) asserts in CGS_REQUIRE_INIT without one).
+// Creating the shared application opens it; .prohibited keeps the helper out
+// of the Dock and the app switcher.
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
 
 Task {
     do {
