@@ -44,10 +44,12 @@ type Config struct {
 	Exists bool `toml:"-"`
 }
 
-// Hermes configures the hermes backend.
+// Hermes configures the hermes backend: proof is sent through the Bot API with
+// the Hermes bot's token, and replies come back through the Hermes plugin.
 type Hermes struct {
-	Bin    string `toml:"bin"`
-	ChatID string `toml:"chat_id"`
+	Bin       string `toml:"bin"`
+	ChatID    string `toml:"chat_id"`
+	TokenFile string `toml:"token_file"`
 }
 
 // Telegram configures the telegram backend.
@@ -98,6 +100,9 @@ func (c Config) Validate() error {
 	case BackendHermes:
 		if c.Hermes.ChatID == "" {
 			return errors.New("config: hermes.chat_id is required for backend \"hermes\"")
+		}
+		if !filepath.IsAbs(c.Hermes.TokenFile) {
+			return errors.New("config: hermes.token_file must be the absolute path of a file holding the Hermes bot token")
 		}
 	case BackendTelegram:
 		if c.Telegram.ChatID == "" {

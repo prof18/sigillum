@@ -1,0 +1,94 @@
+// Package transport delivers proof media to the user.
+package transport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/prof18/sigillum/internal/config"
+	"github.com/prof18/sigillum/internal/execx"
+	"github.com/prof18/sigillum/internal/media"
+)
+
+// DefaultBaseURL is the Telegram Bot API endpoint.
+const DefaultBaseURL = "https://api.telegram.org"
+
+// Result lists the messages that were posted.
+type Result struct {
+	MessageIDs []string
+}
+
+// Sender posts proof. Send returns the ids already posted even when it fails.
+type Sender interface {
+	// CreateTopic creates a topic named name and returns its thread id; "" when
+	// the backend has no topics.
+	CreateTopic(ctx context.Context, name string) (string, error)
+	Send(ctx context.Context, threadID string, files []media.File, caption string) (Result, error)
+}
+
+// Deps are the outside resources a sender may use.
+type Deps struct {
+	Runner  execx.Runner
+	HTTP    *http.Client
+	Getenv  func(string) string
+	BaseURL string
+}
+
+// New picks the sender for cfg.Backend. project is used by the exec backend.
+func New(cfg config.Config, project string, d Deps) (Sender, error) {
+	base := d.BaseURL
+	if base == "" {
+		base = DefaultBaseURL
+	}
+	if d.HTTP == nil {
+		d.HTTP = http.DefaultClient
+	}
+	switch cfg.Backend {
+	case config.BackendHermes:
+		token, err := ReadTokenFile(cfg.Hermes.TokenFile)
+		if err != nil {
+			return nil, err
+		}
+		return &Telegram{BaseURL: base, Token: token, ChatID: cfg.Hermes.ChatID, HTTP: d.HTTP}, nil
+	case config.BackendTelegram:
+		token := strings.TrimSpace(d.Getenv(cfg.Telegram.TokenEnv))
+		if token == "" && cfg.Telegram.TokenFile != "" {
+			var err error
+			if token, err = ReadTokenFile(cfg.Telegram.TokenFile); err != nil {
+				return nil, err
+			}
+		}
+		if token == "" {
+			return nil, fmt.Errorf("set $%s to your bot token, or telegram.token_file", cfg.Telegram.TokenEnv)
+		}
+		return &Telegram{BaseURL: base, Token: token, ChatID: cfg.Telegram.ChatID, HTTP: d.HTTP}, nil
+	case config.BackendExec:
+		return &Exec{Command: cfg.Exec.Command, Project: project, Runner: d.Runner}, nil
+	default:
+		return nil, fmt.Errorf("unknown backend %q", cfg.Backend)
+	}
+}
+
+// ReadTokenFile reads a one-line token from a file nobody else can read.
+func ReadTokenFile(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("token file: %w", err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("token file %s must not be readable by group or others (chmod 600)", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("token file: %w", err)
+	}
+	token := strings.TrimSpace(string(data))
+	if token == "" {
+		return "", errors.New("token file is empty")
+	}
+	return token, nil
+}

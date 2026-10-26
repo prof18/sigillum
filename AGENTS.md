@@ -28,4 +28,10 @@ internal/config/     TOML load, defaults, validation
 internal/paths/      every on-disk location, derived from HOME and env
 internal/execx/      Runner interface around os/exec (fakeable)
 internal/logfile/    capped rotating log writer and Event lines
+internal/lockfile/   flock-based cross-process locks
+internal/project/    repo root, name, branch, sha, dirty; Telegram topic names
+internal/media/      file checks against Telegram limits, mov conversion
+internal/caption/    the four-line proof caption
+internal/proof/      proof ids and records
+internal/transport/  Sender: Bot API (hermes and telegram backends) and exec
 ```

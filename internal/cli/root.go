@@ -12,8 +12,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/execx"
 	"github.com/prof18/sigillum/internal/paths"
+	"github.com/prof18/sigillum/internal/transport"
 )
 
 // Exit codes.
@@ -36,6 +38,8 @@ type Deps struct {
 	Now    func() time.Time
 	HTTP   *http.Client
 	Getenv func(string) string
+	// NewSender overrides the backend sender in tests.
+	NewSender func(cfg config.Config, project string) (transport.Sender, error)
 }
 
 // usageError marks errors that should exit with ExitUsage.
@@ -52,7 +56,7 @@ func NewRoot(d Deps) *cobra.Command {
 	root.SetOut(d.Stdout)
 	root.SetErr(d.Stderr)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
-	root.AddCommand(newVersion(d))
+	root.AddCommand(newVersion(d), newSend(d))
 	return root
 }
 

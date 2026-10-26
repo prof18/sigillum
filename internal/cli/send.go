@@ -1,0 +1,154 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+
+	"github.com/spf13/cobra"
+
+	"github.com/prof18/sigillum/internal/caption"
+	"github.com/prof18/sigillum/internal/config"
+	"github.com/prof18/sigillum/internal/lockfile"
+	"github.com/prof18/sigillum/internal/logfile"
+	"github.com/prof18/sigillum/internal/media"
+	"github.com/prof18/sigillum/internal/project"
+	"github.com/prof18/sigillum/internal/proof"
+	"github.com/prof18/sigillum/internal/transport"
+)
+
+func newSend(d Deps) *cobra.Command {
+	var summary, agent, session, builtAt, dir string
+	cmd := &cobra.Command{
+		Use:   "send FILE...",
+		Short: "Send screenshots or recordings to the project's Telegram topic",
+		RunE: func(cmd *cobra.Command, files []string) error {
+			if summary == "" {
+				return usageError{errors.New("--summary is required")}
+			}
+			if len(files) == 0 {
+				return usageError{errors.New("give at least one file")}
+			}
+			if len(files) > media.MaxFilesPerProof {
+				return usageError{fmt.Errorf("at most %d files per send", media.MaxFilesPerProof)}
+			}
+			return runSend(cmd, d, sendInput{files: files, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&summary, "summary", "", "what changed, one line")
+	f.StringVar(&agent, "agent", "manual", "claude, codex, pi or manual")
+	f.StringVar(&session, "session", "", "agent session id")
+	f.StringVar(&builtAt, "built-at", "", "when the build finished (RFC3339)")
+	f.StringVar(&dir, "dir", ".", "a directory inside the repository")
+	return cmd
+}
+
+type sendInput struct {
+	files                                 []string
+	summary, agent, session, builtAt, dir string
+}
+
+func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
+	ctx := cmd.Context()
+	cfg, err := config.Load(d.Paths)
+	if err != nil {
+		return err
+	}
+	if !cfg.Exists {
+		return fmt.Errorf("no config at %s; copy config.example.toml", d.Paths.Config)
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	info, err := project.Resolve(ctx, d.Runner, in.dir)
+	if err != nil {
+		return err
+	}
+	files, err := media.Prepare(ctx, d.Runner, d.Paths.Captures(), in.files)
+	if err != nil {
+		return err
+	}
+	sender, err := d.newSender(cfg, info.Name)
+	if err != nil {
+		return err
+	}
+	thread, err := resolveTopic(cmd, d, sender, info.Name)
+	if err != nil {
+		return err
+	}
+
+	rec := proof.Record{
+		ID: proof.NewID(d.Now(), nil), Project: info.Name, RepoRoot: info.Root, Branch: info.Branch,
+		SHA: info.SHA, Dirty: info.Dirty, BuiltAt: in.builtAt, Agent: in.agent, SessionID: in.session,
+		Summary: in.summary, Backend: cfg.Backend, ChatID: chatID(cfg), ThreadID: thread,
+	}
+	for _, f := range files {
+		rec.Files = append(rec.Files, f.Path)
+	}
+	text := caption.Format(caption.Input{
+		Summary: in.summary, Project: info.Name, Branch: info.Branch, SHA: info.SHA, Dirty: info.Dirty,
+		BuiltAt: in.builtAt, Agent: in.agent, SessionID: in.session, ProofID: rec.ID,
+	})
+	res, sendErr := sender.Send(ctx, thread, files, text)
+	rec.MessageIDs = res.MessageIDs
+	rec.SentAt = d.Now()
+	if sendErr != nil && len(res.MessageIDs) == 0 {
+		logfile.Event(d.Paths.Log(), d.Now(), "send-failed", "project", info.Name, "error", sendErr.Error())
+		return sendErr
+	}
+	rec.Partial = sendErr != nil
+	if err := proof.Save(d.Paths, rec); err != nil {
+		return err
+	}
+	logfile.Event(d.Paths.Log(), d.Now(), "send", "proof", rec.ID, "project", info.Name,
+		"backend", cfg.Backend, "files", strconv.Itoa(len(files)), "partial", strconv.FormatBool(rec.Partial))
+	if sendErr != nil {
+		return fmt.Errorf("sent partially: %w", sendErr)
+	}
+	_, err = fmt.Fprintf(d.Stdout, "sent %s to %s\n", rec.ID, info.Name)
+	return err
+}
+
+// resolveTopic returns the project's thread id, creating the topic once. The
+// lock keeps two first sends from creating two topics.
+func resolveTopic(cmd *cobra.Command, d Deps, sender transport.Sender, projectName string) (string, error) {
+	var thread string
+	err := lockfile.With(d.Paths.TopicsLock(), func() error {
+		cfg, err := config.Load(d.Paths)
+		if err != nil {
+			return err
+		}
+		if thread = cfg.Topics[projectName]; thread != "" {
+			return nil
+		}
+		if thread, err = sender.CreateTopic(cmd.Context(), project.TopicName(projectName)); err != nil || thread == "" {
+			return err
+		}
+		return config.SaveTopic(d.Paths, projectName, thread)
+	})
+	return thread, err
+}
+
+func chatID(cfg config.Config) string {
+	switch cfg.Backend {
+	case config.BackendHermes:
+		return cfg.Hermes.ChatID
+	case config.BackendTelegram:
+		return cfg.Telegram.ChatID
+	default:
+		return ""
+	}
+}
+
+func (d Deps) newSender(cfg config.Config, projectName string) (transport.Sender, error) {
+	if d.NewSender != nil {
+		return d.NewSender(cfg, projectName)
+	}
+	getenv := d.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	return transport.New(cfg, projectName, transport.Deps{Runner: d.Runner, HTTP: d.HTTP, Getenv: getenv})
+}

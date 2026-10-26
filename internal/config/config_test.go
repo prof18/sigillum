@@ -52,9 +52,11 @@ func TestValidate(t *testing.T) {
 	}{
 		{"unknown backend", "backend = \"sms\"\n", "backend"},
 		{"hermes without chat", "backend = \"hermes\"\nallowed_user_ids = [222222222]\n", "hermes.chat_id"},
+		{"hermes without token file", "backend = \"hermes\"\nallowed_user_ids = [222222222]\n[hermes]\nchat_id = \"111111111\"\n", "hermes.token_file"},
+		{"hermes relative token file", "backend = \"hermes\"\nallowed_user_ids = [222222222]\n[hermes]\nchat_id = \"111111111\"\ntoken_file = \"tok\"\n", "hermes.token_file"},
 		{"telegram without chat", "backend = \"telegram\"\nallowed_user_ids = [222222222]\n", "telegram.chat_id"},
 		{"exec without command", "backend = \"exec\"\n", "exec.command"},
-		{"hermes without allowlist", "backend = \"hermes\"\n[hermes]\nchat_id = \"111111111\"\n", "allowed_user_ids"},
+		{"hermes without allowlist", "backend = \"hermes\"\n[hermes]\nchat_id = \"111111111\"\ntoken_file = \"/tmp/t\"\n", "allowed_user_ids"},
 		{"telegram without allowlist", "backend = \"telegram\"\n[telegram]\nchat_id = \"111111111\"\n", "allowed_user_ids"},
 		{"bad wait", "backend = \"exec\"\nwait_timeout = \"soon\"\n[exec]\ncommand = [\"/bin/true\"]\n", "wait_timeout"},
 		{"relative token file", "backend = \"telegram\"\nallowed_user_ids = [222222222]\n[telegram]\nchat_id = \"111111111\"\ntoken_file = \"token\"\n", "token_file"},

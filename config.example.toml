@@ -31,6 +31,10 @@ stt_command = []
 bin = "hermes"
 # The chat with the Hermes bot.
 chat_id = "111111111"
+# Absolute path to a mode-600 file holding the Hermes bot token. sigillum sends
+# through the Telegram Bot API with it (to create a topic per project); replies
+# still reach sigillum through the Hermes plugin.
+token_file = "/path/to/hermes-bot-token"
 
 [telegram]
 # Environment variable holding the bot token.

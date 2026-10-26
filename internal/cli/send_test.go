@@ -1,0 +1,221 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/prof18/sigillum/internal/config"
+	"github.com/prof18/sigillum/internal/execx"
+	"github.com/prof18/sigillum/internal/media"
+	"github.com/prof18/sigillum/internal/proof"
+	"github.com/prof18/sigillum/internal/transport"
+)
+
+type fakeSender struct {
+	mu       sync.Mutex
+	topics   atomic.Int32
+	sent     [][]media.File
+	captions []string
+	threads  []string
+	ids      []string
+	err      error
+	onSend   func()
+}
+
+func (f *fakeSender) CreateTopic(context.Context, string) (string, error) {
+	n := f.topics.Add(1)
+	return fmt.Sprintf("40%d", n), nil
+}
+
+func (f *fakeSender) Send(_ context.Context, thread string, files []media.File, caption string) (transport.Result, error) {
+	if f.onSend != nil {
+		f.onSend()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, files)
+	f.captions = append(f.captions, caption)
+	f.threads = append(f.threads, thread)
+	return transport.Result{MessageIDs: f.ids}, f.err
+}
+
+func gitInit(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "myapp")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	root, _ := filepath.EvalSymlinks(dir)
+	return root
+}
+
+func pngFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "shot.png")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = png.Encode(f, image.NewGray(image.Rect(0, 0, 390, 844)))
+	_ = f.Close()
+	return path
+}
+
+const hermesConfig = `backend = "hermes"
+allowed_user_ids = [222222222]
+[hermes]
+chat_id = "111111111"
+token_file = "/unused"
+`
+
+func sendDeps(t *testing.T, cfg string, s *fakeSender) Deps {
+	t.Helper()
+	d, _, _ := testDeps(t)
+	d.Runner = execx.OS{}
+	if cfg != "" {
+		if err := os.MkdirAll(filepath.Dir(d.Paths.Config), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(d.Paths.Config, []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.NewSender = func(config.Config, string) (transport.Sender, error) { return s, nil }
+	return d
+}
+
+func TestSendUsage(t *testing.T) {
+	s := &fakeSender{}
+	d := sendDeps(t, hermesConfig, s)
+	shot := pngFile(t)
+	many := make([]string, 11)
+	for i := range many {
+		many[i] = shot
+	}
+	for _, args := range [][]string{
+		{"send", shot},
+		{"send", "--summary", "x"},
+		append([]string{"send", "--summary", "x"}, many...),
+	} {
+		if code := Execute(d, args); code != ExitUsage {
+			t.Errorf("%v: exit = %d", args[1:3], code)
+		}
+	}
+}
+
+func TestSendSavesProofAndTopic(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"987"}}
+	d := sendDeps(t, hermesConfig, s)
+	out := d.Stdout.(interface{ String() string })
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "new picker", "--agent", "claude", "--session", "sess-1", "--built-at", "2026-10-26T10:14:00Z", "--dir", repo})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	recs, _ := proof.List(d.Paths)
+	if len(recs) != 1 {
+		t.Fatalf("proofs = %d", len(recs))
+	}
+	r := recs[0]
+	if r.Project != "myapp" || r.RepoRoot != repo || r.Agent != "claude" || r.SessionID != "sess-1" || r.ThreadID != "401" ||
+		r.MessageIDs[0] != "987" || r.Backend != "hermes" || r.ChatID != "111111111" || r.Partial || r.Summary != "new picker" || r.BuiltAt != "2026-10-26T10:14:00Z" {
+		t.Fatalf("record = %+v", r)
+	}
+	if !strings.Contains(out.String(), "sent "+r.ID+" to myapp") {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if !strings.Contains(s.captions[0], "sigillum "+r.ID) || s.threads[0] != "401" {
+		t.Fatalf("caption = %q thread = %q", s.captions[0], s.threads[0])
+	}
+	cfg, _ := config.Load(d.Paths)
+	if cfg.Topics["myapp"] != "401" {
+		t.Fatalf("topics = %v", cfg.Topics)
+	}
+	// The stored topic is reused.
+	if code := Execute(d, []string{"send", pngFile(t), "--summary", "again", "--dir", repo}); code != ExitOK {
+		t.Fatal("second send failed")
+	}
+	if s.topics.Load() != 1 || s.threads[1] != "401" {
+		t.Fatalf("topics created = %d", s.topics.Load())
+	}
+}
+
+func TestSendErrorWithoutMessages(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{err: errors.New("boom")}
+	d := sendDeps(t, hermesConfig, s)
+	if code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--dir", repo}); code != ExitErr {
+		t.Fatalf("exit = %d", code)
+	}
+	if recs, _ := proof.List(d.Paths); len(recs) != 0 {
+		t.Fatal("proof saved after a failed send")
+	}
+}
+
+func TestSendPartial(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"5"}, err: errors.New("second file failed")}
+	d := sendDeps(t, hermesConfig, s)
+	if code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--dir", repo}); code != ExitErr {
+		t.Fatalf("exit = %d", code)
+	}
+	recs, _ := proof.List(d.Paths)
+	if len(recs) != 1 || !recs[0].Partial || recs[0].MessageIDs[0] != "5" {
+		t.Fatalf("records = %+v", recs)
+	}
+	if !strings.Contains(d.Stderr.(interface{ String() string }).String(), "sent partially") {
+		t.Fatal("no partial message")
+	}
+}
+
+func TestSendMissingConfig(t *testing.T) {
+	repo := gitInit(t)
+	d := sendDeps(t, "", &fakeSender{})
+	if code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--dir", repo}); code != ExitErr {
+		t.Fatalf("exit = %d", code)
+	}
+	if !strings.Contains(d.Stderr.(interface{ String() string }).String(), d.Paths.Config) {
+		t.Fatal("error does not name the config path")
+	}
+}
+
+func TestConcurrentFirstSendsCreateOneTopic(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	shot := pngFile(t)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			dd := d
+			dd.Stdout, dd.Stderr = &strings.Builder{}, &strings.Builder{}
+			Execute(dd, []string{"send", shot, "--summary", "x", "--dir", repo})
+		}()
+	}
+	wg.Wait()
+	if n := s.topics.Load(); n != 1 {
+		t.Fatalf("topics created = %d", n)
+	}
+}
