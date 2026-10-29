@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"os/exec"
+	"syscall"
 )
 
 // Runner runs external commands.
@@ -29,4 +30,18 @@ func (OS) Run(ctx context.Context, env []string, dir, name string, args ...strin
 	cmd.Stderr = &errOut
 	err := cmd.Run()
 	return out.Bytes(), errOut.Bytes(), err
+}
+
+// Detach starts name with args in a session of its own, with no stdin or
+// output, and does not wait for it: it outlives the caller. A long-running
+// caller still reaps it, so no zombie is left behind.
+func Detach(name string, args ...string) error {
+	// Never cancelled: the child must outlive whatever started it.
+	cmd := exec.CommandContext(context.Background(), name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }

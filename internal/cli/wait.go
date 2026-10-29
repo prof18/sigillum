@@ -12,6 +12,7 @@ import (
 
 	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/inbox"
+	"github.com/prof18/sigillum/internal/lockfile"
 	"github.com/prof18/sigillum/internal/project"
 	"github.com/prof18/sigillum/internal/proof"
 )
@@ -30,6 +31,7 @@ const (
 func newWait(d Deps) *cobra.Command {
 	var dir string
 	var timeout time.Duration
+	var background bool
 	cmd := &cobra.Command{
 		Use:   "wait [PROOF_ID]",
 		Short: "Wait for the user's reply to a proof and print APPROVED, FEEDBACK or NO_FEEDBACK",
@@ -43,33 +45,45 @@ func newWait(d Deps) *cobra.Command {
 				_, err := fmt.Fprintln(d.Stdout, "NO_REPLY_CHANNEL")
 				return err
 			}
-			if !cmd.Flags().Changed("timeout") {
+			switch {
+			case cmd.Flags().Changed("timeout"):
+				if timeout <= 0 {
+					return usageError{errors.New("--timeout must be positive")}
+				}
+			case background:
+				if timeout, err = cfg.BackgroundWaitTimeout(); err != nil {
+					return err
+				}
+			default:
 				if timeout, err = cfg.WaitTimeout(); err != nil {
 					return err
 				}
-			} else if timeout <= 0 {
-				return usageError{errors.New("--timeout must be positive")}
 			}
 			rec, err := targetProof(cmd.Context(), d, args, dir)
 			if err != nil {
 				return err
 			}
-			entries, err := pollInbox(cmd.Context(), d, rec.ID, timeout)
-			if err != nil {
-				return err
-			}
-			if len(entries) == 0 {
-				_, err := fmt.Fprintln(d.Stdout, "NO_FEEDBACK")
-				return err
-			}
-			if err := printReplies(d.Stdout, entries, cfg.ApprovalWords(), "APPROVED"); err != nil {
-				return err
-			}
-			return inbox.MarkRead(entries, d.Now())
+			// The lock tells the stop hook a wait was started, and tells
+			// `sigillum wake` someone is listening for these replies.
+			return lockfile.With(d.Paths.WaitLock(rec.ID), func() error {
+				entries, err := pollInbox(cmd.Context(), d, rec.ID, timeout)
+				if err != nil {
+					return err
+				}
+				if len(entries) == 0 {
+					_, err := fmt.Fprintln(d.Stdout, "NO_FEEDBACK")
+					return err
+				}
+				if err := printReplies(d.Stdout, entries, cfg.ApprovalWords(), "APPROVED"); err != nil {
+					return err
+				}
+				return inbox.MarkRead(entries, d.Now())
+			})
 		},
 	}
 	cmd.Flags().StringVar(&dir, "dir", ".", "a directory inside the repository")
 	cmd.Flags().DurationVar(&timeout, "timeout", config.DefaultWait, "how long to wait (default: config wait_timeout)")
+	cmd.Flags().BoolVar(&background, "background", false, "running as a background command: wait up to background_wait_timeout (default 115m)")
 	return cmd
 }
 

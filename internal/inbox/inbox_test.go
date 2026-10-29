@@ -67,6 +67,13 @@ func TestWriteAndUnreadIgnoreTmp(t *testing.T) {
 	if len(got) != 1 || got[0].Text != "second" {
 		t.Fatalf("after mark = %+v", got)
 	}
+	all, _ := All(p, "p1")
+	if err := MarkUnread(all[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = Unread(p, "p1"); len(got) != 2 {
+		t.Fatalf("after unmark = %+v", got)
+	}
 	if empty, err := Unread(p, "none"); err != nil || len(empty) != 0 {
 		t.Fatalf("missing inbox = %v %v", empty, err)
 	}
@@ -327,5 +334,39 @@ func TestPruneRemovesStaleMarkers(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Fatal("fresh marker removed")
+	}
+}
+
+func TestPruneWaitLocksAndWakeLogs(t *testing.T) {
+	p := paths.New(t.TempDir(), func(string) string { return "" })
+	now := time.Date(2026, 10, 26, 10, 15, 0, 0, time.UTC)
+	old := now.Add(-31 * 24 * time.Hour)
+	files := map[string]bool{
+		p.WaitLock("old"):                        false,
+		p.WakeLock("old"):                        false,
+		p.WaitLock("new"):                        true,
+		filepath.Join(p.WakeLogs(), "old-1.log"): false,
+		filepath.Join(p.WakeLogs(), "new-1.log"): true,
+	}
+	for f, kept := range files {
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !kept {
+			if err := os.Chtimes(f, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := Prune(p, now); err != nil {
+		t.Fatal(err)
+	}
+	for f, kept := range files {
+		if _, err := os.Stat(f); (err == nil) != kept {
+			t.Errorf("%s: kept=%v, stat err %v", f, kept, err)
+		}
 	}
 }

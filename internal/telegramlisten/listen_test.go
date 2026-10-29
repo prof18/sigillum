@@ -87,10 +87,11 @@ func (f *fakeRunner) Run(ctx context.Context, env []string, dir, name string, ar
 }
 
 type harness struct {
-	l     *Listener
-	b     *bot
-	p     paths.Paths
-	slept []time.Duration
+	l      *Listener
+	b      *bot
+	p      paths.Paths
+	slept  []time.Duration
+	stored []string
 }
 
 func newHarness(t *testing.T, cfgText string) *harness {
@@ -121,6 +122,7 @@ func newHarness(t *testing.T, cfgText string) *harness {
 		BaseURL: srv.URL,
 		Now:     func() time.Time { return now },
 		Sleep:   func(_ context.Context, d time.Duration) error { h.slept = append(h.slept, d); return nil },
+		Stored:  func(id string) { h.stored = append(h.stored, id) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -179,6 +181,9 @@ func TestMessageInProofThreadGoesToNewestProof(t *testing.T) {
 	if es := h.entries(t, "a-new"); len(es) != 1 || es[0].Text != "ok" {
 		t.Fatalf("entries = %+v", es)
 	}
+	if len(h.stored) != 1 || h.stored[0] != "a-new" {
+		t.Fatalf("stored = %v", h.stored)
+	}
 }
 
 func TestReactions(t *testing.T) {
@@ -191,6 +196,9 @@ func TestReactions(t *testing.T) {
 	es := h.entries(t, "a-new")
 	if len(es) != 1 || es[0].Reaction != "👍" || es[0].FromUserID != fmt.Sprint(fakeUser) {
 		t.Fatalf("entries = %+v", es)
+	}
+	if len(h.stored) != 1 {
+		t.Fatalf("stored = %v", h.stored)
 	}
 }
 

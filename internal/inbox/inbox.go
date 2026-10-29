@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prof18/sigillum/internal/lockfile"
 	"github.com/prof18/sigillum/internal/paths"
 )
 
@@ -165,12 +166,19 @@ func Unread(p paths.Paths, proofID string) ([]Entry, error) {
 
 // MarkRead rewrites each entry atomically with read_at set to now.
 func MarkRead(entries []Entry, now time.Time) error {
+	t := now.UTC()
+	return setReadAt(entries, &t)
+}
+
+// MarkUnread clears read_at again, for replies that could not be delivered.
+func MarkUnread(entries []Entry) error { return setReadAt(entries, nil) }
+
+func setReadAt(entries []Entry, at *time.Time) error {
 	for _, e := range entries {
 		if e.path == "" {
 			return errors.New("inbox: entry was not read from disk")
 		}
-		t := now.UTC()
-		e.ReadAt = &t
+		e.ReadAt = at
 		data, err := json.MarshalIndent(e, "", "  ")
 		if err != nil {
 			return err
@@ -201,8 +209,9 @@ func replace(path string, data []byte) error {
 }
 
 // Prune deletes entries read more than ReadRetention ago with the media stored
-// next to them, then inbox directories empty for an hour, then session state (.json)
-// files not modified for SessionRetention. Unread entries are never deleted. It
+// next to them, then inbox directories empty for an hour, then wait and wake
+// locks and session state (.json) files not modified for SessionRetention, and
+// wake logs older than ReadRetention. Unread entries are never deleted. It
 // keeps going after an error and returns the first one.
 func Prune(p paths.Paths, now time.Time) error {
 	var first error
@@ -253,6 +262,22 @@ func Prune(p paths.Paths, now time.Time) error {
 		}
 		if left, err := os.ReadDir(dir); err == nil && len(left) == 0 {
 			keep(os.Remove(dir))
+		}
+	}
+	// Wait and wake locks of old proofs; Try skips one still held.
+	if locks, err := filepath.Glob(filepath.Join(filepath.Dir(p.WaitLock("x")), "*.lock")); err == nil {
+		for _, l := range locks {
+			if info, err := os.Stat(l); err == nil && now.Sub(info.ModTime()) > SessionRetention {
+				_, err := lockfile.Try(l, func() error { return os.Remove(l) })
+				keep(err)
+			}
+		}
+	}
+	if logs, err := os.ReadDir(p.WakeLogs()); err == nil {
+		for _, l := range logs {
+			if info, err := l.Info(); err == nil && now.Sub(info.ModTime()) > ReadRetention {
+				keep(os.Remove(filepath.Join(p.WakeLogs(), l.Name())))
+			}
 		}
 	}
 	sessions, err := os.ReadDir(p.Sessions())

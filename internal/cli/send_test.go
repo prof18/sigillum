@@ -127,6 +127,12 @@ func TestSendSavesProofAndTopic(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"987"}}
 	d := sendDeps(t, hermesConfig, s)
+	d.Getenv = func(k string) string {
+		if k == "PATH" {
+			return "/agent/bin:/usr/bin"
+		}
+		return ""
+	}
 	out := d.Stdout.(interface{ String() string })
 	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "new picker", "--agent", "claude", "--session", "sess-1", "--built-at", "2026-10-26T10:14:00Z", "--dir", repo})
 	if code != ExitOK {
@@ -138,7 +144,7 @@ func TestSendSavesProofAndTopic(t *testing.T) {
 	}
 	r := recs[0]
 	if r.Project != "myapp" || r.RepoRoot != repo || r.Agent != "claude" || r.SessionID != "sess-1" || r.ThreadID != "401" ||
-		r.MessageIDs[0] != "987" || r.Backend != "hermes" || r.ChatID != "111111111" || r.Partial || r.Summary != "new picker" || r.BuiltAt != "2026-10-26T10:14:00Z" {
+		r.MessageIDs[0] != "987" || r.Backend != "hermes" || r.ChatID != "111111111" || r.Partial || r.Summary != "new picker" || r.BuiltAt != "2026-10-26T10:14:00Z" || r.Path != "/agent/bin:/usr/bin" {
 		t.Fatalf("record = %+v", r)
 	}
 	if !strings.Contains(out.String(), "sent "+r.ID+" to myapp") {

@@ -1,7 +1,9 @@
 package install
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,11 +19,18 @@ func hermesPluginDir(e Env) string {
 	return filepath.Join(e.Paths.Home, ".hermes", "plugins", HermesPlugin)
 }
 
-// Hermes copies the embedded plugin into ~/.hermes/plugins and enables it
-// with the hermes CLI at bin.
+// Hermes copies the embedded plugin, pointed at e.Bin, into ~/.hermes/plugins
+// and enables it with the hermes CLI at bin.
 func Hermes(e Env, bin string) error {
 	dir := hermesPluginDir(e)
-	for name, data := range map[string][]byte{"plugin.yaml": sigillum.HermesPluginYAML, "__init__.py": sigillum.HermesPluginInit} {
+	// The placeholder sits in a double-quoted string; a JSON string is a valid
+	// Python literal for any path.
+	literal, err := json.Marshal(e.Bin)
+	if err != nil {
+		return err
+	}
+	code := bytes.ReplaceAll(sigillum.HermesPluginInit, []byte(`"`+sigillum.PiBinPlaceholder+`"`), literal)
+	for name, data := range map[string][]byte{"plugin.yaml": sigillum.HermesPluginYAML, "__init__.py": code} {
 		if err := writeFile(filepath.Join(dir, name), data); err != nil {
 			return err
 		}

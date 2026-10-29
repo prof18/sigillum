@@ -36,6 +36,9 @@ type Record struct {
 	MessageIDs []string  `json:"message_ids"`
 	Partial    bool      `json:"partial"`
 	SentAt     time.Time `json:"sent_at"`
+	// Path is the sender's PATH, so `sigillum wake` finds the agent's binary
+	// even when started from a gateway with a minimal environment.
+	Path string `json:"path,omitempty"`
 }
 
 // NewID returns "<UTC yyyymmddThhmmssZ>-<6 hex chars>". src defaults to crypto/rand.

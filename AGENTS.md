@@ -22,6 +22,7 @@ sigillum is a macOS Go CLI with a Swift desktop capture helper. It makes coding 
 ## Replies
 
 - Replies live in `STATE_DIR/inbox/<proof-id>/<received-at-nanos>.json` (format in the plan's 00-conventions §3, mirrored by `inbox.Entry`). Writers (the Hermes plugin, the telegram listener) store raw content only, write `.tmp` and rename; readers classify approval vs feedback with `inbox.Classify`.
+- After storing a reply, writers start `sigillum wake <proof-id>` detached. It waits until the replies are quiet and, when no `sigillum wait` holds `STATE_DIR/waits/<proof-id>.lock`, resumes the agent session that sent the proof with them.
 
 ## Package map
 

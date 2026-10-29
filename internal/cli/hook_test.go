@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/prof18/sigillum/internal/hook"
+	"github.com/prof18/sigillum/internal/proof"
 	"github.com/prof18/sigillum/internal/session"
 )
 
@@ -343,5 +344,46 @@ func TestUITooManyArgsIsUsage(t *testing.T) {
 	d := hookDeps(t, "")
 	if code := Execute(d, []string{"ui", "off", "a", "b", "--dir", repo}); code != ExitUsage {
 		t.Fatalf("exit = %d", code)
+	}
+}
+
+func TestStopAsksOnceForTheSkippedWait(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, hermesConfig)
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "screen.txt", "v2")
+	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "claude", "--session", "s1", "--dir", repo}); code != ExitOK {
+		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
+	}
+	recs, _ := proof.List(d.Paths)
+	var got struct{ Decision, Reason string }
+	if err := json.Unmarshal([]byte(hookRun(t, d, "", append([]string{"stop"}, args...)...)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Decision != "block" || !strings.Contains(got.Reason, "sigillum wait "+recs[0].ID+" --background") {
+		t.Fatalf("stop = %+v", got)
+	}
+	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
+		t.Fatal("asked for the wait twice")
+	}
+}
+
+func TestStopAllowsOnceTheWaitStarted(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, hermesConfig)
+	clock := &fakeClock{now: d.Now()}
+	d.Now, d.Sleep = clock.Now, clock.Sleep
+	args := []string{"--agent", "codex", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "screen.txt", "v2")
+	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "codex", "--session", "s1", "--dir", repo}); code != ExitOK {
+		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if code := Execute(d, []string{"wait", "--dir", repo, "--timeout", "2s"}); code != ExitOK {
+		t.Fatalf("wait exit = %d", code)
+	}
+	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
+		t.Fatal("blocked after the wait")
 	}
 }

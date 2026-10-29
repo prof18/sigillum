@@ -62,3 +62,17 @@ func (p Paths) TopicsLock() string { return filepath.Join(p.State, "topics.lock"
 
 // Log is sigillum's event log.
 func (p Paths) Log() string { return filepath.Join(p.State, "sigillum.log") }
+
+// WaitLock is held by `sigillum wait` while it waits for replies to proofID;
+// the file existing means a wait was started for it.
+func (p Paths) WaitLock(proofID string) string {
+	return filepath.Join(p.State, "waits", proofID+".lock")
+}
+
+// WakeLock serialises the `sigillum wake` runs of one proof.
+func (p Paths) WakeLock(proofID string) string {
+	return filepath.Join(p.State, "waits", proofID+".wake.lock")
+}
+
+// WakeLogs holds the output of the agents `sigillum wake` resumed.
+func (p Paths) WakeLogs() string { return filepath.Join(p.State, "wake") }

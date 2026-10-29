@@ -15,7 +15,10 @@ agent finishes a task
                       └─ you reply: "ok", 👍, an annotated photo, a voice note
                            └─ Hermes plugin or sigillum listen → inbox (~/.local/state/sigillum/inbox)
                                 └─ sigillum wait → APPROVED | FEEDBACK … | NO_FEEDBACK
+                                └─ reply after the wait ended? sigillum wake resumes the agent's session with it
 ```
+
+The stop hook also asks, once, for the `sigillum wait` an agent skipped after sending proof. Claude Code runs the wait as a background command (`--background`, up to `background_wait_timeout`, at most 115 minutes); Codex and Pi wait in the foreground for `wait_timeout`. A reply that arrives when no wait is listening is not lost: the Hermes plugin or `sigillum listen` starts `sigillum wake`, which resumes the session that sent the proof (`claude --bg --resume`, `codex exec resume`, `pi -p --session`) with the reply as its next instruction. Set `[wake] disabled = true` to leave such replies for `sigillum inbox` instead.
 
 If the change is not visible (a refactor, tests, docs), the agent runs `sigillum skip "<reason>"` instead, and the hook lets it finish. In a repository with no user interface at all (a CLI, a library, a server), the agent runs `sigillum skip --no-ui "<reason>"` once and the hooks stop asking there; `sigillum ui on` turns them back on.
 
@@ -98,7 +101,8 @@ Ad-hoc signed development builds are expected to need the Screen Recording grant
 - `sigillum capture <ios|android|web|desktop>` takes a screenshot; `sigillum capture suggest` prints the captures that worked before in this repository.
 - `sigillum record start <platform>` and `sigillum record stop <platform>` record a video of up to 30 seconds.
 - `sigillum send <files…> --summary "…"` sends screenshots or recordings to the project's topic with a four-line caption (summary, project · branch · commit, build time and agent, proof id). When `--agent` is set, every file must come from `sigillum capture` or `sigillum record`; `--offscreen "<why>"` allows an offscreen render and labels the caption.
-- `sigillum wait [PROOF_ID]` waits for the reply to the latest proof and prints `APPROVED`, a `FEEDBACK` block (text, transcripts, `media:` paths) or `NO_FEEDBACK`.
+- `sigillum wait [PROOF_ID]` waits for the reply to the latest proof and prints `APPROVED`, a `FEEDBACK` block (text, transcripts, `media:` paths) or `NO_FEEDBACK`; `--background` waits up to `background_wait_timeout`.
+- `sigillum wake <PROOF_ID>` resumes the agent session that sent a proof with the replies no wait picked up (started by the reply writers; output in `~/.local/state/sigillum/wake`).
 - `sigillum inbox` prints unread replies to every proof of this repository (`--peek` keeps them unread).
 - `sigillum skip "<reason>"` marks the current changes as not visible to users; `--no-ui` also marks the whole repository as having no user interface.
 - `sigillum ui` shows whether this repository counts as having a UI; `sigillum ui off "<reason>"` and `sigillum ui on` change it.

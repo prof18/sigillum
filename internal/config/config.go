@@ -23,6 +23,26 @@ const (
 // DefaultWait is how long `sigillum wait` waits when wait_timeout is unset.
 const DefaultWait = 30 * time.Minute
 
+// MaxBackgroundWait is the longest `sigillum wait --background` may wait:
+// Claude Code stops a background command after two hours, and the wait must
+// answer before that.
+const MaxBackgroundWait = 115 * time.Minute
+
+// Placeholders in the [wake] commands.
+const (
+	WakeSession = "{session}"
+	WakePrompt  = "{prompt}"
+)
+
+// DefaultWakeCommands resume an agent session with a prompt. `claude --bg`
+// continues the session in the background under the same id, or starts a copy
+// when the session is still open somewhere else.
+var DefaultWakeCommands = map[string][]string{
+	"claude": {"claude", "--bg", "--resume", WakeSession, WakePrompt},
+	"codex":  {"codex", "exec", "resume", WakeSession, WakePrompt},
+	"pi":     {"pi", "-p", "--session", WakeSession, WakePrompt},
+}
+
 // DefaultApprovalWords are compared after trimming and lowercasing.
 var DefaultApprovalWords = []string{"placet", "ok", "👍", "✅", "lgtm", "va bene", "perfetto"}
 
@@ -32,6 +52,8 @@ type Config struct {
 	AllowedUserIDs   []int64           `toml:"allowed_user_ids"`
 	ApprovalWordList []string          `toml:"approval_words"`
 	WaitTimeoutText  string            `toml:"wait_timeout"`
+	BackgroundWait   string            `toml:"background_wait_timeout"`
+	Wake             Wake              `toml:"wake"`
 	DisabledProjects []string          `toml:"disabled_projects"`
 	HelperApp        string            `toml:"helper_app"`
 	STTCommand       []string          `toml:"stt_command"`
@@ -59,6 +81,33 @@ type Telegram struct {
 	TokenKeychain string `toml:"token_keychain"`
 	TokenFile     string `toml:"token_file"`
 	ChatID        string `toml:"chat_id"`
+}
+
+// Wake configures `sigillum wake`: resuming the agent that sent a proof when
+// the user replies after it stopped waiting.
+type Wake struct {
+	// Disabled leaves late replies in the inbox for the next session.
+	Disabled bool     `toml:"disabled"`
+	Claude   []string `toml:"claude"`
+	Codex    []string `toml:"codex"`
+	Pi       []string `toml:"pi"`
+}
+
+// Command returns the resume command for agent, or nil when there is none.
+func (w Wake) Command(agent string) []string {
+	var cmd []string
+	switch agent {
+	case "claude":
+		cmd = w.Claude
+	case "codex":
+		cmd = w.Codex
+	case "pi":
+		cmd = w.Pi
+	}
+	if len(cmd) == 0 {
+		cmd = DefaultWakeCommands[agent]
+	}
+	return cmd
 }
 
 // Exec configures the exec backend.
@@ -126,6 +175,9 @@ func (c Config) Validate() error {
 	if _, err := c.WaitTimeout(); err != nil {
 		return err
 	}
+	if _, err := c.BackgroundWaitTimeout(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -137,6 +189,19 @@ func (c Config) WaitTimeout() (time.Duration, error) {
 	d, err := time.ParseDuration(c.WaitTimeoutText)
 	if err != nil || d <= 0 {
 		return 0, fmt.Errorf("config: wait_timeout must be a positive duration like \"30m\", got %q", c.WaitTimeoutText)
+	}
+	return d, nil
+}
+
+// BackgroundWaitTimeout parses background_wait_timeout, defaulting to and
+// capped at MaxBackgroundWait.
+func (c Config) BackgroundWaitTimeout() (time.Duration, error) {
+	if c.BackgroundWait == "" {
+		return MaxBackgroundWait, nil
+	}
+	d, err := time.ParseDuration(c.BackgroundWait)
+	if err != nil || d <= 0 || d > MaxBackgroundWait {
+		return 0, fmt.Errorf("config: background_wait_timeout must be a positive duration up to %v, got %q", MaxBackgroundWait, c.BackgroundWait)
 	}
 	return d, nil
 }

@@ -47,10 +47,11 @@ The user reviews your work from their phone. When a task changes something a use
 
 ## 7. Wait
 
-- Then run `sigillum wait`. In Claude Code, run it as a background command. In Codex and Pi, run it in the foreground and give the shell tool a timeout of at least 31 minutes when you set one.
+- Always run `sigillum wait` right after sending; never finish without it.
+- In Claude Code, run `sigillum wait --background` as a background command with a timeout of 7200000 ms. In Codex and Pi, run `sigillum wait` in the foreground and give the shell tool a timeout of at least 31 minutes when you set one.
 - `APPROVED`: done.
 - `FEEDBACK`: apply it as the user's next instruction (open the listed media files to see annotations), then send new proof.
-- `NO_FEEDBACK` or `NO_REPLY_CHANNEL`: finish normally.
+- `NO_FEEDBACK` or `NO_REPLY_CHANNEL`: finish normally. A reply that comes later resumes your session with it.
 
 ## 8. Skip
 

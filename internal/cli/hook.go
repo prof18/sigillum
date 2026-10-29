@@ -14,9 +14,11 @@ import (
 	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/gitfp"
 	"github.com/prof18/sigillum/internal/hook"
+	"github.com/prof18/sigillum/internal/inbox"
 	"github.com/prof18/sigillum/internal/logfile"
 	"github.com/prof18/sigillum/internal/memory"
 	"github.com/prof18/sigillum/internal/project"
+	"github.com/prof18/sigillum/internal/proof"
 	"github.com/prof18/sigillum/internal/session"
 )
 
@@ -139,6 +141,7 @@ func runHook(ctx context.Context, d Deps, event, agent, sessionID, cwd string) (
 		dec := hook.Decide(hook.Input{
 			Enabled: true, Agent: agent, SessionID: sessionID, Root: root, FP: fp,
 			Session: s, HasSession: has, Repo: repo, MemoryLine: memoryLine(ctx, d, root),
+			UnwaitedProof: unwaitedProof(d, agent, sessionID),
 		})
 		if dec.Save {
 			if err := session.SaveSession(d.Paths, dec.Session); err != nil {
@@ -155,6 +158,41 @@ func runHook(ctx context.Context, d Deps, event, agent, sessionID, cwd string) (
 		return nil
 	})
 	return reason, err
+}
+
+// unwaitedProof is the id of the proof this session sent in the last
+// MaxBackgroundWait with no `sigillum wait` started and no reply read, or "".
+// Older proofs are left to `sigillum wake`.
+func unwaitedProof(d Deps, agent, sessionID string) string {
+	if sessionID == "" || sessionID == "unknown" {
+		return ""
+	}
+	if cfg, err := config.Load(d.Paths); err == nil && cfg.Backend == config.BackendExec {
+		return ""
+	}
+	recs, err := proof.List(d.Paths)
+	if err != nil {
+		return ""
+	}
+	for _, r := range recs {
+		if r.Agent != agent || r.SessionID != sessionID {
+			continue
+		}
+		if d.Now().Sub(r.SentAt) > config.MaxBackgroundWait {
+			return ""
+		}
+		if _, err := os.Stat(d.Paths.WaitLock(r.ID)); err == nil {
+			return ""
+		}
+		entries, _ := inbox.All(d.Paths, r.ID)
+		for _, e := range entries {
+			if e.ReadAt != nil {
+				return ""
+			}
+		}
+		return r.ID
+	}
+	return ""
 }
 
 // enabled reads the config without validating it, so an unfinished config

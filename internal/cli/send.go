@@ -119,6 +119,7 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 		ID: proof.NewID(d.Now(), nil), Project: info.Name, RepoRoot: info.Root, Branch: info.Branch,
 		SHA: info.SHA, Dirty: info.Dirty, BuiltAt: in.builtAt, Agent: in.agent, SessionID: in.session,
 		Summary: in.summary, Backend: cfg.Backend, ChatID: chatID(cfg), ThreadID: thread,
+		Path: d.getenv("PATH"),
 	}
 	for _, f := range files {
 		rec.Files = append(rec.Files, f.Path)
@@ -192,9 +193,12 @@ func (d Deps) newSender(cfg config.Config, projectName string) (transport.Sender
 	if d.NewSender != nil {
 		return d.NewSender(cfg, projectName)
 	}
-	getenv := d.Getenv
-	if getenv == nil {
-		getenv = os.Getenv
+	return transport.New(cfg, projectName, transport.Deps{Runner: d.Runner, HTTP: d.HTTP, Getenv: d.getenv})
+}
+
+func (d Deps) getenv(key string) string {
+	if d.Getenv != nil {
+		return d.Getenv(key)
 	}
-	return transport.New(cfg, projectName, transport.Deps{Runner: d.Runner, HTTP: d.HTTP, Getenv: getenv})
+	return os.Getenv(key)
 }

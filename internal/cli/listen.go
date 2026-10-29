@@ -24,6 +24,7 @@ func newListen(d Deps) *cobra.Command {
 			}
 			l, err := telegramlisten.New(cfg, telegramlisten.Deps{
 				Paths: d.Paths, Runner: d.Runner, HTTP: d.HTTP, Getenv: d.Getenv, Now: d.Now, Sleep: d.Sleep,
+				Stored: d.wakeLater,
 			})
 			if err != nil {
 				return err

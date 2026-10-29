@@ -51,6 +51,8 @@ type Deps struct {
 	Now     func() time.Time
 	// Sleep waits between retries; nil means a real timer.
 	Sleep func(context.Context, time.Duration) error
+	// Stored is called with the proof id after each reply is stored; nil skips it.
+	Stored func(proofID string)
 }
 
 // Listener polls getUpdates and writes inbox entries.
@@ -262,7 +264,18 @@ func (l *Listener) handleMessage(ctx context.Context, m *message) error {
 		}
 	}
 	e.Text = strings.Join(texts, "\n")
-	return inbox.Write(l.d.Paths, e)
+	return l.write(e)
+}
+
+// write stores e and tells Stored.
+func (l *Listener) write(e inbox.Entry) error {
+	if err := inbox.Write(l.d.Paths, e); err != nil {
+		return err
+	}
+	if l.d.Stored != nil {
+		l.d.Stored(e.ProofID)
+	}
+	return nil
 }
 
 // attachment picks the one file of a message worth keeping, and whether it is audio.
@@ -304,7 +317,7 @@ func (l *Listener) handleReaction(r *reaction) error {
 	if err != nil || !ok {
 		return err
 	}
-	return inbox.Write(l.d.Paths, inbox.Entry{
+	return l.write(inbox.Entry{
 		ProofID:    rec.ID,
 		Reaction:   emoji,
 		FromUserID: strconv.FormatInt(r.User.ID, 10),

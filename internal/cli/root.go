@@ -47,6 +47,8 @@ type Deps struct {
 	Exe string
 	// Start starts platform recorders; nil means real processes.
 	Start capture.StartFunc
+	// Detach starts `sigillum wake` in the background; nil means execx.Detach.
+	Detach func(name string, args ...string) error
 	// NewSender overrides the backend sender in tests.
 	NewSender func(cfg config.Config, project string) (transport.Sender, error)
 }
@@ -71,7 +73,7 @@ func NewRoot(d Deps) *cobra.Command {
 			logfile.Event(d.Paths.Log(), d.Now(), "prune_error", "err", err.Error())
 		}
 	}
-	root.AddCommand(newVersion(d), newSend(d), newCapture(d), newRecord(d), newHook(d), newSkip(d), newUI(d), newWait(d), newInbox(d), newListen(d), newInstall(d), newUninstall(d))
+	root.AddCommand(newVersion(d), newSend(d), newCapture(d), newRecord(d), newHook(d), newSkip(d), newUI(d), newWait(d), newWake(d), newInbox(d), newListen(d), newInstall(d), newUninstall(d))
 	return root
 }
 

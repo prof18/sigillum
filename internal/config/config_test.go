@@ -40,6 +40,12 @@ func TestMissingFileGivesDefaults(t *testing.T) {
 	if err != nil || d != 30*time.Minute {
 		t.Errorf("WaitTimeout = %v, %v", d, err)
 	}
+	if d, err := cfg.BackgroundWaitTimeout(); err != nil || d != 115*time.Minute {
+		t.Errorf("BackgroundWaitTimeout = %v, %v", d, err)
+	}
+	if cfg.Wake.Disabled || cfg.Wake.Command("claude")[0] != "claude" || cfg.Wake.Command("manual") != nil {
+		t.Errorf("Wake = %+v", cfg.Wake)
+	}
 	words := cfg.ApprovalWords()
 	if len(words) != len(DefaultApprovalWords) || words[0] != "placet" {
 		t.Errorf("ApprovalWords = %v", words)
@@ -58,6 +64,7 @@ func TestValidate(t *testing.T) {
 		{"exec without command", "backend = \"exec\"\n", "exec.command"},
 		{"hermes without allowlist", "backend = \"hermes\"\n[hermes]\nchat_id = \"111111111\"\ntoken_file = \"/tmp/t\"\n", "allowed_user_ids"},
 		{"telegram without allowlist", "backend = \"telegram\"\n[telegram]\nchat_id = \"111111111\"\n", "allowed_user_ids"},
+		{"background wait over two hours", "backend = \"exec\"\nbackground_wait_timeout = \"3h\"\n[exec]\ncommand = [\"/bin/true\"]\n", "background_wait_timeout"},
 		{"bad wait", "backend = \"exec\"\nwait_timeout = \"soon\"\n[exec]\ncommand = [\"/bin/true\"]\n", "wait_timeout"},
 		{"relative token file", "backend = \"telegram\"\nallowed_user_ids = [222222222]\n[telegram]\nchat_id = \"111111111\"\ntoken_file = \"token\"\n", "token_file"},
 	}
@@ -80,6 +87,7 @@ func TestFullFileRoundTrips(t *testing.T) {
 allowed_user_ids = [222222222]
 approval_words = ["ok"]
 wait_timeout = "5m"
+background_wait_timeout = "90m"
 disabled_projects = ["/tmp/a"]
 helper_app = "/Applications/SigillumCapture.app"
 stt_command = ["/usr/local/bin/stt", "{file}"]
@@ -96,6 +104,9 @@ chat_id = "111111111"
 [exec]
 command = ["/bin/echo", "{file}"]
 
+[wake]
+codex = ["/opt/codex", "exec", "resume", "{session}", "{prompt}"]
+
 [topics]
 myapp = "4242"
 `
@@ -111,6 +122,15 @@ myapp = "4242"
 	}
 	if d, _ := cfg.WaitTimeout(); d != 5*time.Minute {
 		t.Errorf("WaitTimeout = %v", d)
+	}
+	if d, _ := cfg.BackgroundWaitTimeout(); d != 90*time.Minute {
+		t.Errorf("BackgroundWaitTimeout = %v", d)
+	}
+	if c := cfg.Wake.Command("codex"); c[0] != "/opt/codex" {
+		t.Errorf("Wake codex = %v", c)
+	}
+	if c := cfg.Wake.Command("pi"); c[0] != "pi" {
+		t.Errorf("Wake pi = %v", c)
 	}
 	if w := cfg.ApprovalWords(); len(w) != 1 || w[0] != "ok" {
 		t.Errorf("ApprovalWords = %v", w)

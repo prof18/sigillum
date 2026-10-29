@@ -8,6 +8,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("sigillum_inbox", HERE / "__init__.py")
@@ -47,6 +48,13 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.woken = []
+        popen = mock.patch.object(plugin.subprocess, "Popen", side_effect=lambda args, **kw: self.woken.append((args, kw)))
+        popen.start()
+        self.addCleanup(popen.stop)
+        bin_patch = mock.patch.object(plugin, "SIGILLUM_BIN", "/opt/sigillum")
+        bin_patch.start()
+        self.addCleanup(bin_patch.stop)
         root = Path(self.tmp.name)
         self.config = root / "config.toml"
         self.config.write_text(CONFIG)
@@ -99,6 +107,21 @@ class PluginTest(Base):
         self.assertIsNone(entry["read_at"])
         self.assertTrue(entry["received_at"])
         self.assertEqual(list((self.state / "inbox" / "a-old").glob("*.tmp")), [])
+        [(args, kw)] = self.woken
+        self.assertEqual(args, ["/opt/sigillum", "wake", "a-old"])
+        self.assertTrue(kw["start_new_session"])
+
+    def test_no_wake_before_install(self):
+        with mock.patch.object(plugin, "SIGILLUM_BIN", "@SIGILLUM_BIN@"):
+            plugin.on_dispatch(event=event(text="too dark", reply_to="11"))
+        self.assertEqual(len(self.entries("a-old")), 1)
+        self.assertEqual(self.woken, [])
+
+    def test_wake_start_failure_still_stores(self):
+        with mock.patch.object(plugin.subprocess, "Popen", side_effect=OSError("no such file")):
+            with self.assertLogs("sigillum-inbox", "ERROR"):
+                plugin.on_dispatch(event=event(text="too dark", reply_to="11"))
+        self.assertEqual(len(self.entries("a-old")), 1)
 
     def test_plain_message_in_proof_topic_goes_to_newest_proof(self):
         self.assertEqual(plugin.on_dispatch(event=event(text="ok")), {"action": "skip", "reason": "sigillum"})
@@ -181,6 +204,8 @@ class PluginTest(Base):
 
         self.assertEqual(self.voice(ok), "[voice] move it left")
         self.assertEqual(Path(seen[0]).parent, self.state / "inbox" / "a-new")
+        # Woken once the transcript is stored, not before.
+        self.assertEqual([a for a, _ in self.woken], [["/opt/sigillum", "wake", "a-new"]])
 
     def test_voice_pending_marker_while_transcribing(self):
         inbox = self.state / "inbox" / "a-new"
@@ -274,6 +299,7 @@ class ReactionTest(Base):
         self.assertEqual(entry["from_user_id"], USER)
         self.assertEqual(entry["message_id"], "20")
         self.assertEqual(entry["media"], [])
+        self.assertEqual([a for a, _ in self.woken], [["/opt/sigillum", "wake", "a-new"]])
 
     def test_private_chat_not_allowed(self):
         self.private_chat("333333333")

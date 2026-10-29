@@ -16,7 +16,11 @@ func TestHermesInstallAndUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(e.Paths.Home, ".hermes", "plugins", "sigillum-inbox")
-	for name, want := range map[string][]byte{"plugin.yaml": sigillum.HermesPluginYAML, "__init__.py": sigillum.HermesPluginInit} {
+	code := bytes.ReplaceAll(sigillum.HermesPluginInit, []byte(`"@SIGILLUM_BIN@"`), []byte(`"`+e.Bin+`"`))
+	if bytes.Equal(code, sigillum.HermesPluginInit) || e.Bin == "" {
+		t.Fatal("the plugin has no binary placeholder")
+	}
+	for name, want := range map[string][]byte{"plugin.yaml": sigillum.HermesPluginYAML, "__init__.py": code} {
 		got, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || !bytes.Equal(got, want) || len(want) == 0 {
 			t.Fatalf("%s: %v (%d bytes, want %d)", name, err, len(got), len(want))

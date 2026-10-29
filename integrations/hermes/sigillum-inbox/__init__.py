@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import subprocess
 from datetime import datetime, timezone
 
 log = logging.getLogger("sigillum-inbox")
@@ -26,6 +27,9 @@ NOT_ALLOWED = {"action": "skip", "reason": "sigillum: sender not allowed"}
 MEDIA_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".ogg", ".oga", ".m4a", ".mp3"}
 AUDIO_EXTS = {".ogg", ".oga", ".m4a", ".mp3"}
 NOT_TRANSCRIBED = "[voice note, not transcribed]"
+
+# `sigillum install hermes` fills in the binary's absolute path.
+SIGILLUM_BIN = os.environ.get("SIGILLUM_BIN") or "@SIGILLUM_BIN@"
 
 # Tests replace these; None resolves Hermes's transcribers on first use.
 TRANSCRIBE = None
@@ -185,6 +189,23 @@ def write_entry(inbox: str, entry: dict, nanos: int) -> None:
         os.unlink(tmp)
 
 
+def wake(proof_id: str) -> None:
+    """Start `sigillum wake` detached: it resumes the agent that sent the proof
+    when no `sigillum wait` is listening for the reply."""
+    if SIGILLUM_BIN.startswith("@"):
+        return
+    try:
+        subprocess.Popen(
+            [SIGILLUM_BIN, "wake", proof_id],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        log.exception("sigillum-inbox: could not start sigillum wake")
+
+
 _pending: list[threading.Thread] = []
 
 
@@ -232,6 +253,7 @@ def store(state: str, proof: dict, event, source) -> None:
     }
     if not audio:
         write_entry(inbox, entry, nanos)
+        wake(proof["id"])
         return
 
     # Tell `sigillum wait` a reply is on its way while the voice note is
@@ -253,6 +275,7 @@ def store(state: str, proof: dict, event, source) -> None:
                 pass
             except OSError:
                 log.exception("sigillum-inbox: could not remove %s", marker)
+            wake(proof["id"])
 
     spawn(finish)
 
@@ -331,6 +354,7 @@ def on_platform_event(platform=None, event_type=None, payload=None, **_kwargs):
                     "received_at": datetime.now(timezone.utc).isoformat(),
                     "read_at": None,
                 }, nanos)
+                wake(rec["id"])
                 return
     except Exception:
         log.exception("sigillum-inbox: could not handle a Telegram reaction")

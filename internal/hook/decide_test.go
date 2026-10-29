@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/prof18/sigillum/internal/session"
@@ -92,5 +93,33 @@ func TestBlockReasonText(t *testing.T) {
 	want := head + "Last capture that worked here: ios: sigillum capture ios"
 	if got := Reason("/repo", "claude", "sess-1", "ios: sigillum capture ios"); got != want {
 		t.Fatalf("reason =\n%s", got)
+	}
+}
+
+func TestDecideAsksOnceForTheSkippedWait(t *testing.T) {
+	s := session.Session{Agent: "claude", SessionID: "s", Root: "/repo", Baseline: "fp0"}
+	in := Input{
+		Enabled: true, Agent: "claude", SessionID: "s", Root: "/repo", FP: "fp1", Session: s, HasSession: true,
+		Repo: session.Repo{Cleared: []string{"fp1"}}, UnwaitedProof: "p1",
+	}
+	d := Decide(in)
+	if !d.Block || !d.Save || !strings.Contains(d.Reason, "sigillum wait p1 --background") {
+		t.Fatalf("decision = %+v", d)
+	}
+	in.Session = d.Session
+	if d := Decide(in); d.Block {
+		t.Fatalf("asked twice: %+v", d)
+	}
+
+	// An unproven change is asked for first.
+	in = Input{Enabled: true, Agent: "codex", SessionID: "s", Root: "/repo", FP: "fp2", Session: s, HasSession: true, UnwaitedProof: "p1"}
+	if d := Decide(in); !d.Block || strings.Contains(d.Reason, "sigillum wait") {
+		t.Fatalf("decision = %+v", d)
+	}
+	// With no session yet, the baseline is saved together with the wait block.
+	in = Input{Enabled: true, Agent: "codex", SessionID: "s", Root: "/repo", FP: "fp2", UnwaitedProof: "p1"}
+	d = Decide(in)
+	if !d.Block || d.Session.Baseline != "fp2" || !d.Session.IsBlocked("wait:p1") || !strings.Contains(d.Reason, "in the foreground") {
+		t.Fatalf("decision = %+v", d)
 	}
 }

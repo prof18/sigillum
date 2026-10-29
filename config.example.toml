@@ -16,6 +16,10 @@ approval_words = []
 # How long `sigillum wait` waits for a reply.
 wait_timeout = "30m"
 
+# How long `sigillum wait --background` waits (Claude Code runs it as a
+# background command, which it stops after two hours). At most "115m".
+background_wait_timeout = "115m"
+
 # Absolute repository roots where the agent hooks never ask for proof.
 disabled_projects = []
 
@@ -52,6 +56,18 @@ chat_id = "111111111"
 [exec]
 # Run once per file; "{file}", "{caption}" and "{project}" are replaced in each argument.
 command = ["/path/to/script", "{file}", "{caption}", "{project}"]
+
+[wake]
+# When the user replies to a proof after the agent stopped waiting, sigillum
+# resumes the agent's session with the reply as its next instruction.
+# Set disabled = true to leave late replies in the inbox instead.
+disabled = false
+# The resume command per agent; "{session}" and "{prompt}" are replaced. It runs
+# in the repository with the PATH the agent had when it sent the proof.
+# Leave empty for the defaults below.
+# claude = ["claude", "--bg", "--resume", "{session}", "{prompt}"]
+# codex = ["codex", "exec", "resume", "{session}", "{prompt}"]
+# pi = ["pi", "-p", "--session", "{session}", "{prompt}"]
 
 [topics]
 # Written by sigillum: project name = Telegram topic (thread) id.

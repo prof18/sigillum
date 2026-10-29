@@ -3,7 +3,8 @@ package sigillum
 
 import _ "embed"
 
-// PiBinPlaceholder is replaced in PiExtension with the binary's absolute path.
+// PiBinPlaceholder is replaced in PiExtension and HermesPluginInit with the
+// binary's absolute path.
 const PiBinPlaceholder = "@SIGILLUM_BIN@"
 
 // Skill is the sigillum skill for every agent.

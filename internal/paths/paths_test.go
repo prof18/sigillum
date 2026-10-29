@@ -25,6 +25,9 @@ func TestDefaults(t *testing.T) {
 		"TelegramOffset": filepath.Join(state, "telegram-offset"),
 		"TopicsLock":     filepath.Join(state, "topics.lock"),
 		"Log":            filepath.Join(state, "sigillum.log"),
+		"WaitLock":       filepath.Join(state, "waits", "p1.lock"),
+		"WakeLock":       filepath.Join(state, "waits", "p1.wake.lock"),
+		"WakeLogs":       filepath.Join(state, "wake"),
 	}
 	got := map[string]string{
 		"Config":         p.Config,
@@ -40,6 +43,9 @@ func TestDefaults(t *testing.T) {
 		"TelegramOffset": p.TelegramOffset(),
 		"TopicsLock":     p.TopicsLock(),
 		"Log":            p.Log(),
+		"WaitLock":       p.WaitLock("p1"),
+		"WakeLock":       p.WakeLock("p1"),
+		"WakeLogs":       p.WakeLogs(),
 	}
 	for name, want := range cases {
 		if got[name] != want {
