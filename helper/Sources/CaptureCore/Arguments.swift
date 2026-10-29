@@ -28,17 +28,15 @@ public struct ArgumentError: Error, Equatable, CustomStringConvertible {
 
 /// The helper's command line: everything after `open --args`.
 public struct Arguments: Equatable, Sendable {
-    /// Recordings stop by themselves after this many seconds (MAX_VIDEO_SECONDS).
-    public static let maxSeconds = 30
-
     public var mode: Mode
     public var out: String
     public var result: String
     public var pidFile: String?
     public var target: Target
+    /// Recordings stop by themselves after this many seconds; 0 records until SIGINT or SIGTERM.
     public var seconds: Int
 
-    public init(mode: Mode, out: String, result: String, pidFile: String? = nil, target: Target, seconds: Int = Arguments.maxSeconds) {
+    public init(mode: Mode, out: String, result: String, pidFile: String? = nil, target: Target, seconds: Int = 0) {
         self.mode = mode
         self.out = out
         self.result = result
@@ -91,15 +89,10 @@ public struct Arguments: Equatable, Sendable {
             args.pidFile = pidFile
             if let raw = values["--seconds"] {
                 guard let n = Int(raw) else { throw ArgumentError("--seconds must be a whole number, got \"\(raw)\"") }
-                args.seconds = clampSeconds(n)
+                args.seconds = max(n, 0)
             }
         }
         return args
-    }
-
-    /// Matches the Go side: out of range means the maximum.
-    static func clampSeconds(_ n: Int) -> Int {
-        n <= 0 || n > maxSeconds ? maxSeconds : n
     }
 
     /// Finds --result in argv without validating anything else, so a usage

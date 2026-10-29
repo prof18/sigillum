@@ -24,7 +24,6 @@ const (
 	MaxPhotoBytes    = 10 << 20
 	MaxPhotoSides    = 10000
 	MaxPhotoRatio    = 20
-	MaxVideoSeconds  = 30
 	MaxFilesPerProof = 10
 )
 
@@ -111,12 +110,9 @@ func checkVideo(ctx context.Context, r execx.Runner, path string) (File, error) 
 	if err != nil {
 		return File{}, toolError(err, stderr)
 	}
-	secs, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
-	if err != nil {
+	// Any length is fine; a duration ffprobe cannot read means a broken file.
+	if _, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64); err != nil {
 		return File{}, fmt.Errorf("cannot read video duration: %w", err)
-	}
-	if secs > MaxVideoSeconds+1 {
-		return File{}, fmt.Errorf("video longer than %ds (%.1fs)", MaxVideoSeconds, secs)
 	}
 	return File{Path: path, Kind: KindVideo}, nil
 }

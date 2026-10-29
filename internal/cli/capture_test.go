@@ -183,7 +183,7 @@ func TestRecordWebRunArgsParse(t *testing.T) {
 		if err := got.validate(run); err != nil {
 			t.Fatalf("%v: %v", w.runArgs(), err)
 		}
-		if secs, _ := run.Flags().GetInt("seconds"); secs != capture.ClampSeconds(w.seconds) {
+		if secs, _ := run.Flags().GetInt("seconds"); secs != capture.Seconds(w.seconds) {
 			t.Fatalf("seconds = %d", secs)
 		}
 	}

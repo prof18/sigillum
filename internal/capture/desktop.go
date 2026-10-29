@@ -218,7 +218,7 @@ func DesktopRecording(r execx.Runner, app string, t DesktopTarget, out string, s
 			defer func() { _ = os.Remove(p) }()
 		}
 		args := append([]string{"-n", "-a", app, "--args", "record", "--out", out, "--result", result, "--pid-file", pidFile},
-			append(t.Args(), "--seconds", strconv.Itoa(ClampSeconds(seconds)))...)
+			append(t.Args(), "--seconds", strconv.Itoa(Seconds(seconds)))...)
 		if _, stderr, err := r.Run(ctx, nil, "", "open", args...); err != nil {
 			return toolError("open", err, stderr)
 		}

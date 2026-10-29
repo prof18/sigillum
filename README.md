@@ -99,7 +99,7 @@ Ad-hoc signed development builds are expected to need the Screen Recording grant
 ## Commands
 
 - `sigillum capture <ios|android|web|desktop>` takes a screenshot; `sigillum capture suggest` prints the captures that worked before in this repository.
-- `sigillum record start <platform>` and `sigillum record stop <platform>` record a video of up to 30 seconds.
+- `sigillum record start <platform>` and `sigillum record stop <platform>` record a video of any length: it runs until `record stop`, or for `--seconds` when given. Android chains `screenrecord` segments past its own three-minute limit. Telegram still refuses uploads over 50 MB.
 - `sigillum send <files…> --summary "…"` sends screenshots or recordings to the project's topic with a four-line caption (summary, project · branch · commit, build time and agent, proof id). When `--agent` is set, every file must come from `sigillum capture` or `sigillum record`; `--external "<tool>"` allows a real capture of the running app taken by another tool (for example `adb exec-out screencap` or `xcrun simctl io booted screenshot`) and the caption says which tool took it; `--offscreen "<why>"` allows an offscreen render and labels the caption. The two flags cannot be combined.
 - `sigillum wait [PROOF_ID]` waits for the reply to the latest proof and prints `APPROVED`, a `FEEDBACK` block (text, transcripts, `media:` paths) or `NO_FEEDBACK`; `--background` waits up to `background_wait_timeout`.
 - `sigillum wake <PROOF_ID>` resumes the agent session that sent a proof with the replies no wait picked up (started by the reply writers; output in `~/.local/state/sigillum/wake`).

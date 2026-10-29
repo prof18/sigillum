@@ -30,7 +30,7 @@ func TestHelperProcess(_ *testing.T) {
 	for i := 2; i+1 < len(args); i += 2 { // skip "record _run"
 		flags[strings.TrimPrefix(args[i], "--")] = args[i+1]
 	}
-	limit := time.Duration(MaxVideoSeconds) * time.Second
+	var limit time.Duration // no limit: record until stopped
 	if flags["seconds"] == "1" {
 		limit = time.Second
 	}

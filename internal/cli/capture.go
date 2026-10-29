@@ -64,7 +64,7 @@ func (w webFlags) validate(cmd *cobra.Command) error {
 
 // runArgs are the flags record start passes on to record _run.
 func (w webFlags) runArgs() []string {
-	args := []string{"--url", w.url, "--seconds", strconv.Itoa(capture.ClampSeconds(w.seconds))}
+	args := []string{"--url", w.url, "--seconds", strconv.Itoa(capture.Seconds(w.seconds))}
 	if w.mobile {
 		return append(args, "--mobile")
 	}
@@ -124,7 +124,7 @@ func (f desktopFlags) args() string {
 
 // runArgs are the flags record start passes on to record _run.
 func (f desktopFlags) runArgs(helper string) []string {
-	return append(f.target.Args(), "--helper", helper, "--seconds", strconv.Itoa(capture.ClampSeconds(f.seconds)))
+	return append(f.target.Args(), "--helper", helper, "--seconds", strconv.Itoa(capture.Seconds(f.seconds)))
 }
 
 // helper locates SigillumCapture.app.
@@ -345,7 +345,7 @@ func newRecordStartWeb(d Deps) *cobra.Command {
 			if err := w.validate(cmd); err != nil {
 				return err
 			}
-			secs := capture.ClampSeconds(w.seconds)
+			secs := capture.Seconds(w.seconds)
 			remembered := w
 			if !cmd.Flags().Changed("seconds") {
 				remembered.seconds = 0
@@ -359,7 +359,7 @@ func newRecordStartWeb(d Deps) *cobra.Command {
 		},
 	}
 	w.register(cmd)
-	cmd.Flags().IntVar(&w.seconds, "seconds", capture.MaxVideoSeconds, "stop by itself after this many seconds (at most 30)")
+	cmd.Flags().IntVar(&w.seconds, "seconds", 0, "stop by itself after this many seconds (0: record until record stop)")
 	m.register(cmd)
 	return cmd
 }
@@ -383,7 +383,7 @@ func newRecordStartDesktop(d Deps) *cobra.Command {
 			if !cmd.Flags().Changed("seconds") {
 				remembered.seconds = 0
 			} else {
-				remembered.seconds = capture.ClampSeconds(f.seconds)
+				remembered.seconds = capture.Seconds(f.seconds)
 			}
 			return d.startRecording(capture.Desktop, f.runArgs(app), map[string]string{
 				"command": "sigillum record start desktop " + remembered.args(),
@@ -392,7 +392,7 @@ func newRecordStartDesktop(d Deps) *cobra.Command {
 		},
 	}
 	f.register(cmd)
-	cmd.Flags().IntVar(&f.seconds, "seconds", capture.MaxVideoSeconds, "stop by itself after this many seconds (at most 30)")
+	cmd.Flags().IntVar(&f.seconds, "seconds", 0, "stop by itself after this many seconds (0: record until record stop)")
 	m.register(cmd)
 	return cmd
 }
@@ -513,7 +513,7 @@ func newRecordRun(d Deps) *cobra.Command {
 				}
 				rec = capture.WebRecording(d.Runner, w.url, w.viewport(), out)
 			}
-			limit := time.Duration(capture.ClampSeconds(w.seconds)) * time.Second
+			limit := time.Duration(capture.Seconds(w.seconds)) * time.Second
 			validate := func(path string) error {
 				_, err := media.Prepare(ctx, d.Runner, d.Paths.Captures(), []string{path})
 				return err
@@ -529,6 +529,6 @@ func newRecordRun(d Deps) *cobra.Command {
 	w.register(cmd)
 	desk.register(cmd)
 	f.StringVar(&helper, "helper", "", "path to SigillumCapture.app")
-	f.IntVar(&w.seconds, "seconds", capture.MaxVideoSeconds, "stop after this many seconds (at most 30)")
+	f.IntVar(&w.seconds, "seconds", 0, "stop after this many seconds (0: no limit)")
 	return cmd
 }

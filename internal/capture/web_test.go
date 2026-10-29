@@ -30,10 +30,10 @@ func TestViewportPresets(t *testing.T) {
 	}
 }
 
-func TestClampSeconds(t *testing.T) {
-	for in, want := range map[int]int{45: 30, 30: 30, 5: 5, 0: 30, -1: 30} {
-		if got := ClampSeconds(in); got != want {
-			t.Errorf("ClampSeconds(%d) = %d", in, got)
+func TestSecondsHasNoUpperLimit(t *testing.T) {
+	for in, want := range map[int]int{600: 600, 45: 45, 5: 5, 0: 0, -1: 0} {
+		if got := Seconds(in); got != want {
+			t.Errorf("Seconds(%d) = %d", in, got)
 		}
 	}
 }

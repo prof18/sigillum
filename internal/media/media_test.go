@@ -98,8 +98,12 @@ func TestVideoDuration(t *testing.T) {
 	if !reflect.DeepEqual(r.calls[0], want) {
 		t.Fatalf("call = %+v", r.calls[0])
 	}
-	r = &fakeRunner{duration: "31.4"}
-	if _, err := Prepare(t.Context(), r, dir, []string{clip}); err == nil || !strings.Contains(err.Error(), "video longer than 30s") {
+	r = &fakeRunner{duration: "600.4"}
+	if files, err := Prepare(t.Context(), r, dir, []string{clip}); err != nil || files[0].Kind != KindVideo {
+		t.Fatalf("long video: files = %+v, err = %v", files, err)
+	}
+	r = &fakeRunner{duration: "N/A"}
+	if _, err := Prepare(t.Context(), r, dir, []string{clip}); err == nil || !strings.Contains(err.Error(), "cannot read video duration") {
 		t.Fatalf("err = %v", err)
 	}
 }

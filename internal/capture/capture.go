@@ -23,9 +23,6 @@ const (
 	Web     = "web"
 )
 
-// MaxVideoSeconds caps every recording.
-const MaxVideoSeconds = 30
-
 var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 
 // NewOut reserves a new file in dir named <platform>-<UTC time>-<6 hex>.<ext>.

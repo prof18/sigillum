@@ -20,15 +20,15 @@ import Testing
         #expect(args == Arguments(mode: .record, out: "o.mp4", result: "r", pidFile: "p", target: .bundleID("com.example.app"), seconds: 4))
     }
 
-    @Test func recordDefaultsToMaxSeconds() throws {
+    @Test func recordDefaultsToNoLimit() throws {
         let args = try Arguments.parse(["record", "--out", "o", "--result", "r", "--pid-file", "p", "--display", "main"])
-        #expect(args.seconds == Arguments.maxSeconds)
+        #expect(args.seconds == 0)
     }
 
-    @Test(arguments: ["0", "-3", "31", "600"])
-    func secondsOutOfRangeClampTo30(value: String) throws {
+    @Test(arguments: [("0", 0), ("-3", 0), ("31", 31), ("600", 600)])
+    func secondsHaveNoUpperLimit(value: String, expected: Int) throws {
         let args = try Arguments.parse(["record", "--out", "o", "--result", "r", "--pid-file", "p", "--display", "main", "--seconds", value])
-        #expect(args.seconds == 30)
+        #expect(args.seconds == expected)
     }
 
     @Test func secondsMustBeANumber() {

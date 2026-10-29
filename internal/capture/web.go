@@ -42,12 +42,10 @@ func ResolveViewport(width, height int64, mobile bool) Viewport {
 	return Viewport{Width: width, Height: height, Scale: 1}
 }
 
-// ClampSeconds returns n limited to 1..MaxVideoSeconds; zero or less means the maximum.
-func ClampSeconds(n int) int {
-	if n <= 0 || n > MaxVideoSeconds {
-		return MaxVideoSeconds
-	}
-	return n
+// Seconds normalises a --seconds value: zero or less means no limit (0), so the
+// recording runs until it is stopped.
+func Seconds(n int) int {
+	return max(n, 0)
 }
 
 // openPage emulates vp, loads url and lets it settle.

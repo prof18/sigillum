@@ -96,7 +96,7 @@ func IOSRecording(start StartFunc, r execx.Runner, udid, out string) Recording {
 		if err := untilStopped(ctx, start, stopped, "xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "--force", out); err != nil {
 			return err
 		}
-		return padVideo(ctx, r, out, min(stoppedAt.Sub(began), MaxVideoSeconds*time.Second))
+		return padVideo(ctx, r, out, stoppedAt.Sub(began))
 	}
 }
 
@@ -291,7 +291,8 @@ func waitResult(path string, pid int, wait time.Duration) (string, error) {
 	}
 }
 
-// Run is the body of `record _run`: it records until SIGINT, SIGTERM or limit,
+// Run is the body of `record _run`: it records until SIGINT, SIGTERM or, when
+// limit is positive, limit,
 // validates the output and writes the path or "error: …" to result. When
 // started is not nil, the recorder counts as ready, and the limit runs, only
 // once started is closed; a recording that ends first reports its error.
@@ -316,17 +317,21 @@ func Run(ctx context.Context, rec Recording, started <-chan struct{}, out, resul
 			close(stop)
 			return errors.Join(werr, <-done)
 		}
-		timer := time.NewTimer(limit)
+		var expired <-chan time.Time
+		if limit > 0 {
+			timer := time.NewTimer(limit)
+			defer timer.Stop()
+			expired = timer.C
+		}
 		select {
 		case <-sigs:
 			close(stop)
 			err = <-done
-		case <-timer.C:
+		case <-expired:
 			close(stop)
 			err = <-done
 		case err = <-done:
 		}
-		timer.Stop()
 	}
 	if err == nil && validate != nil {
 		err = validate(out)

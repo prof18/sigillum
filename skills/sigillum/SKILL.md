@@ -26,7 +26,7 @@ The user reviews your work from their phone. When a task changes something a use
 - Run `sigillum capture suggest` to reuse what worked last time.
 - When capturing, pass `--launch "<build and run command>"` and `--app-id <bundle id or package>`, so the next session can reuse them.
 - Static change: take a screenshot with `sigillum capture ios|android|web|desktop …`.
-- Flow or animation: `sigillum record start <platform> …`, drive the flow, then `sigillum record stop <platform>` (at most 30 seconds).
+- Flow or animation: `sigillum record start <platform> …`, drive the flow, then `sigillum record stop <platform>`. There is no length limit, but uploads must stay under 50 MB.
 - Capture the whole screen, window or page.
 - Keep capture files out of the repository: use the default output paths. A capture saved inside the repository changes the working tree and triggers the hook again.
 

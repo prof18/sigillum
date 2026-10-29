@@ -148,7 +148,7 @@ func record(_ args: Arguments) async throws {
     try "\(getpid()) started\n".write(toFile: pidFile, atomically: true, encoding: .utf8)
 
     let limit = Task {
-        guard (try? await Task.sleep(for: .seconds(args.seconds))) != nil else { return }
+        guard args.seconds > 0, (try? await Task.sleep(for: .seconds(args.seconds))) != nil else { return }
         continuation.yield(.stop)
     }
     defer { limit.cancel() }
