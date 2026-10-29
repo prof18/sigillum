@@ -21,7 +21,7 @@ The user reviews your work from their phone. When a task changes something a use
 ## 3. Capture
 
 - Build fresh from the current tree first.
-- Run the real app. Never render a single component or view from code, and never send your own screenshots: `sigillum send` only accepts files made by `sigillum capture` or `sigillum record` (the desktop rule below is the one exception).
+- Run the real app. Never render a single component or view from code, and never send your own screenshots: `sigillum send` only accepts files made by `sigillum capture` or `sigillum record`, with two exceptions: a real capture of the whole running app taken by another tool (for example `atc exec android screenshot`, `adb exec-out screencap`, `xcrun simctl io booted screenshot`), sent with `--external "<tool>"` so the caption says which tool took it, and the desktop rule below.
 - Choose the device yourself (use `atc` if the project uses it).
 - Run `sigillum capture suggest` to reuse what worked last time.
 - When capturing, pass `--launch "<build and run command>"` and `--app-id <bundle id or package>`, so the next session can reuse them.
@@ -38,7 +38,7 @@ The user reviews your work from their phone. When a task changes something a use
 ## 5. Desktop
 
 - Use `sigillum capture desktop --bundle-id <bundle id>`. It needs an unlocked screen.
-- Only if it fails because the screen is locked: render the whole window offscreen at 2x scale (Compose `ImageComposeScene`, SwiftUI `ImageRenderer`), then send it with `--offscreen "<why the real app could not be captured>"`; the caption then says it is an offscreen render.
+- Only if it fails because the screen is locked: render the whole window offscreen at 2x scale (Compose `ImageComposeScene`, SwiftUI `ImageRenderer`), then send it with `--offscreen "<why the real app could not be captured>"`; the caption then says it is an offscreen render. Never combine `--offscreen` with `--external`.
 
 ## 6. Send
 
