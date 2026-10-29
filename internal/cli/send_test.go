@@ -267,6 +267,43 @@ func TestAgentSendOffscreenIsLabelled(t *testing.T) {
 	}
 }
 
+func TestAgentSendExternalIsLabelled(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "RTL layout", "--agent", "claude", "--external", "atc exec android screenshot", "--dir", repo})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if !strings.HasPrefix(s.captions[0], "[captured by atc exec android screenshot] RTL layout") {
+		t.Fatalf("caption = %q", s.captions[0])
+	}
+}
+
+func TestAgentSendRejectionMentionsExternal(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "claude", "--dir", repo})
+	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "--external") {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+}
+
+func TestSendExternalAndOffscreenAreExclusive(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "codex",
+		"--offscreen", "screen is locked", "--external", "adb exec-out screencap", "--dir", repo})
+	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "cannot be used together") {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if len(s.sent) != 0 {
+		t.Fatal("sent despite conflicting flags")
+	}
+}
+
 func TestAgentSendAcceptsCaptureOutPaths(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"1"}}

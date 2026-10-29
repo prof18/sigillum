@@ -23,7 +23,7 @@ import (
 )
 
 func newSend(d Deps) *cobra.Command {
-	var summary, agent, session, builtAt, dir, offscreen string
+	var summary, agent, session, builtAt, dir, offscreen, external string
 	cmd := &cobra.Command{
 		Use:   "send FILE...",
 		Short: "Send screenshots or recordings to the project's Telegram topic",
@@ -38,13 +38,20 @@ func newSend(d Deps) *cobra.Command {
 				return usageError{fmt.Errorf("at most %d files per send", media.MaxFilesPerProof)}
 			}
 			offscreen = strings.TrimSpace(offscreen)
-			if agent != "manual" && offscreen == "" {
+			external = strings.TrimSpace(external)
+			if offscreen != "" && external != "" {
+				return usageError{errors.New("--offscreen and --external cannot be used together")}
+			}
+			if agent != "manual" && offscreen == "" && external == "" {
 				if err := requireCaptures(d, files); err != nil {
 					return err
 				}
 			}
-			if offscreen != "" {
+			switch {
+			case offscreen != "":
 				summary = "[offscreen render: " + offscreen + "] " + summary
+			case external != "":
+				summary = "[captured by " + external + "] " + summary
 			}
 			return runSend(cmd, d, sendInput{files: files, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir})
 		},
@@ -56,6 +63,7 @@ func newSend(d Deps) *cobra.Command {
 	f.StringVar(&builtAt, "built-at", "", "when the build finished (RFC3339)")
 	f.StringVar(&dir, "dir", ".", "a directory inside the repository")
 	f.StringVar(&offscreen, "offscreen", "", "agents only: why the real app could not be captured; the caption says it is an offscreen render")
+	f.StringVar(&external, "external", "", "agents only: the tool that took a real capture of the running app; the caption says it was captured by that tool")
 	return cmd
 }
 
@@ -76,6 +84,7 @@ func requireCaptures(d Deps, files []string) error {
 			continue
 		}
 		return usageError{fmt.Errorf("%s was not made by `sigillum capture` or `sigillum record`: capture the real running app with them, "+
+			"pass --external \"<tool>\" for a real capture of the running app taken by another tool, "+
 			"or, only if the real app cannot be captured, pass --offscreen \"<why>\"", f)}
 	}
 	return nil
