@@ -23,7 +23,7 @@ import (
 )
 
 func newSend(d Deps) *cobra.Command {
-	var summary, agent, session, builtAt, dir, offscreen, external string
+	var summary, agent, session, builtAt, dir, offscreen, external, projectName string
 	cmd := &cobra.Command{
 		Use:   "send FILE...",
 		Short: "Send screenshots or recordings to the project's Telegram topic",
@@ -53,7 +53,7 @@ func newSend(d Deps) *cobra.Command {
 			case external != "":
 				summary = "[captured by " + external + "] " + summary
 			}
-			return runSend(cmd, d, sendInput{files: files, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir})
+			return runSend(cmd, d, sendInput{files: files, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir, project: strings.TrimSpace(projectName)})
 		},
 	}
 	f := cmd.Flags()
@@ -63,6 +63,7 @@ func newSend(d Deps) *cobra.Command {
 	f.StringVar(&builtAt, "built-at", "", "when the build finished (RFC3339)")
 	f.StringVar(&dir, "dir", ".", "a directory inside the repository")
 	f.StringVar(&offscreen, "offscreen", "", "agents only: why the real app could not be captured; the caption says it is an offscreen render")
+	f.StringVar(&projectName, "project", "", "send to this project's topic instead of the repository's, so its replies reach this session")
 	f.StringVar(&external, "external", "", "agents only: the tool that took a real capture of the running app; the caption says it was captured by that tool")
 	return cmd
 }
@@ -91,8 +92,8 @@ func requireCaptures(d Deps, files []string) error {
 }
 
 type sendInput struct {
-	files                                 []string
-	summary, agent, session, builtAt, dir string
+	files                                          []string
+	summary, agent, session, builtAt, dir, project string
 }
 
 func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
@@ -110,6 +111,9 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	info, err := project.Resolve(ctx, d.Runner, in.dir)
 	if err != nil {
 		return err
+	}
+	if in.project != "" {
+		info.Name = in.project
 	}
 	files, err := media.Prepare(ctx, d.Runner, d.Paths.Captures(), in.files)
 	if err != nil {

@@ -341,3 +341,29 @@ func TestAgentSendWithRelativeStateDir(t *testing.T) {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 }
+
+func TestSendProjectOverridesTheRepositoryProject(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"987"}}
+	d := sendDeps(t, hermesConfig, s)
+	out := d.Stdout.(interface{ String() string })
+	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "article check", "--agent", "claude",
+		"--session", "sess-2", "--dir", repo, "--project", "article-checks"})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	recs, _ := proof.List(d.Paths)
+	if len(recs) != 1 || recs[0].Project != "article-checks" || recs[0].RepoRoot != repo || recs[0].SessionID != "sess-2" {
+		t.Fatalf("records = %+v", recs)
+	}
+	if !strings.Contains(out.String(), "to article-checks") {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	cfg, _ := config.Load(d.Paths)
+	if cfg.Topics["article-checks"] != "401" || cfg.Topics["myapp"] != "" {
+		t.Fatalf("topics = %v", cfg.Topics)
+	}
+	if !strings.Contains(s.captions[0], "article-checks") {
+		t.Fatalf("caption = %q", s.captions[0])
+	}
+}
