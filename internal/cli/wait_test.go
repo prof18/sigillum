@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/inbox"
 	"github.com/prof18/sigillum/internal/proof"
+	"github.com/prof18/sigillum/internal/transport"
 )
 
 // fakeClock drives Now and Sleep; onSleep runs after each advance.
@@ -293,5 +295,18 @@ func TestWaitExtendsDeadlineForPendingFirstReply(t *testing.T) {
 	out, code := runOut(t, d, "wait", id, "--timeout", "1m")
 	if code != ExitOK || out != "FEEDBACK\n[voice] only a voice note\n" {
 		t.Fatalf("exit=%d out=%q", code, out)
+	}
+}
+
+func TestWaitReactsToTheRepliesItReturns(t *testing.T) {
+	d, clock, _ := waitDeps(t, hermesConfig)
+	s := &fakeSender{}
+	d.NewSender = func(config.Config, string) (transport.Sender, error) { return s, nil }
+	writeEntry(t, d, inbox.Entry{Text: "the button is clipped", MessageID: "77", ReceivedAt: clock.now})
+	if _, code := runOut(t, d, "wait", "20261026T101500Z-a1b2c3"); code != ExitOK {
+		t.Fatalf("exit = %d", code)
+	}
+	if strings.Join(s.reactions, ",") != "77 👀" {
+		t.Fatalf("reactions = %q", s.reactions)
 	}
 }

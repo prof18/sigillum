@@ -22,14 +22,22 @@ import (
 )
 
 type fakeSender struct {
-	mu       sync.Mutex
-	topics   atomic.Int32
-	sent     [][]media.File
-	captions []string
-	threads  []string
-	ids      []string
-	err      error
-	onSend   func()
+	mu        sync.Mutex
+	topics    atomic.Int32
+	sent      [][]media.File
+	captions  []string
+	threads   []string
+	ids       []string
+	err       error
+	onSend    func()
+	reactions []string
+}
+
+func (f *fakeSender) React(_ context.Context, messageID, emoji string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reactions = append(f.reactions, messageID+" "+emoji)
+	return nil
 }
 
 func (f *fakeSender) CreateTopic(context.Context, string) (string, error) {

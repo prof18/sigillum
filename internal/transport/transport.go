@@ -30,6 +30,12 @@ type Sender interface {
 	Send(ctx context.Context, threadID string, files []media.File, caption string) (Result, error)
 }
 
+// Reactor is implemented by senders that can react to a message, such as a
+// reply the user wrote.
+type Reactor interface {
+	React(ctx context.Context, messageID, emoji string) error
+}
+
 // Deps are the outside resources a sender may use.
 type Deps struct {
 	Runner  execx.Runner

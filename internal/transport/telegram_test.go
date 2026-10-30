@@ -198,3 +198,16 @@ func TestPrivateChatTopicHint(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestReact(t *testing.T) {
+	api := &fakeAPI{}
+	tg := newTelegram(t, api)
+	if err := tg.React(t.Context(), "1940", "👀"); err != nil {
+		t.Fatal(err)
+	}
+	c := api.calls[0]
+	if c.Method != "setMessageReaction" || c.Fields["chat_id"] != "111111111" || c.Fields["message_id"] != "1940" ||
+		c.Fields["reaction"] != `[{"emoji":"👀","type":"emoji"}]` {
+		t.Fatalf("call = %+v", c)
+	}
+}

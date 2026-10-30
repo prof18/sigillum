@@ -77,6 +77,7 @@ func newWait(d Deps) *cobra.Command {
 				if err := printReplies(d.Stdout, entries, cfg.ApprovalWords(), "APPROVED"); err != nil {
 					return err
 				}
+				ackReplies(cmd.Context(), d, cfg, rec.Project, entries)
 				return inbox.MarkRead(entries, d.Now())
 			})
 		},

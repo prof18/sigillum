@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/inbox"
 	"github.com/prof18/sigillum/internal/lockfile"
 	"github.com/prof18/sigillum/internal/proof"
+	"github.com/prof18/sigillum/internal/transport"
 )
 
 const wakeProof = "20261026T101500Z-a1b2c3"
@@ -19,6 +21,8 @@ const wakeProof = "20261026T101500Z-a1b2c3"
 type wakeRunner struct {
 	calls []wakeCall
 	err   error
+	// agents answers `claude agents --json --all`, one answer per call (the last repeats).
+	agents []string
 }
 
 type wakeCall struct {
@@ -29,6 +33,19 @@ type wakeCall struct {
 
 func (r *wakeRunner) Run(_ context.Context, env []string, dir, name string, args ...string) ([]byte, []byte, error) {
 	r.calls = append(r.calls, wakeCall{env, dir, name, args})
+	if len(args) > 0 && args[0] == "agents" {
+		if len(r.agents) == 0 {
+			return []byte("[]"), nil, nil
+		}
+		out := r.agents[0]
+		if len(r.agents) > 1 {
+			r.agents = r.agents[1:]
+		}
+		return []byte(out), nil, nil
+	}
+	if len(args) > 0 && args[0] == "stop" {
+		return nil, nil, nil
+	}
 	return []byte("started"), nil, r.err
 }
 
@@ -59,10 +76,10 @@ func TestWakeResumesTheAgentWithTheReplies(t *testing.T) {
 	if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
-	if len(r.calls) != 1 {
+	if len(r.calls) != 2 || strings.Join(r.calls[0].args, " ") != "agents --json --all" {
 		t.Fatalf("calls = %+v", r.calls)
 	}
-	c := r.calls[0]
+	c := r.calls[1]
 	if c.dir != "/repo" || c.name != filepath.Join(bin, "claude") || strings.Join(c.args[:3], " ") != "--bg --resume sess-1" {
 		t.Fatalf("call = %+v", c)
 	}
@@ -84,7 +101,7 @@ func TestWakeResumesTheAgentWithTheReplies(t *testing.T) {
 	}
 
 	// A second run, as from the second reply of a burst, finds nothing to do.
-	if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK || len(r.calls) != 1 {
+	if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK || len(r.calls) != 2 {
 		t.Fatalf("exit = %d calls = %d", code, len(r.calls))
 	}
 }
@@ -164,5 +181,120 @@ func TestListenerReplyStartsWake(t *testing.T) {
 	d.wakeLater("p1")
 	if strings.Join(got, " ") != "/opt/sigillum wake p1" {
 		t.Fatalf("detached %v", got)
+	}
+}
+
+func claudeOnPath(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func wakeCommands(r *wakeRunner) []string {
+	out := make([]string, len(r.calls))
+	for i, c := range r.calls {
+		out[i] = strings.Join(c.args, " ")
+		if len(out[i]) > 40 {
+			out[i] = out[i][:40]
+		}
+	}
+	return out
+}
+
+func TestWakeStopsAnIdleBackgroundSessionSoTheResumeContinuesIt(t *testing.T) {
+	bin := claudeOnPath(t)
+	d, r := wakeDeps(t, hermesConfig, proof.Record{
+		Project: "myapp", RepoRoot: "/repo", Agent: "claude", SessionID: "sess-1", Summary: "s", Path: bin,
+	})
+	r.agents = []string{`[{"pid": 42, "id": "sess1abc", "kind": "background", "sessionId": "sess-1", "status": "idle", "state": "done"}]`}
+	writeEntry(t, d, inbox.Entry{Text: "please check again", ReceivedAt: d.Now()})
+
+	if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	got := wakeCommands(r)
+	if len(got) != 3 || got[0] != "agents --json --all" || got[1] != "stop sess1abc" || !strings.HasPrefix(got[2], "--bg --resume sess-1") {
+		t.Fatalf("commands = %q", got)
+	}
+}
+
+func TestWakeLetsAWorkingBackgroundSessionFinishItsTurnFirst(t *testing.T) {
+	bin := claudeOnPath(t)
+	d, r := wakeDeps(t, hermesConfig, proof.Record{
+		Project: "myapp", RepoRoot: "/repo", Agent: "claude", SessionID: "sess-1", Summary: "s", Path: bin,
+	})
+	r.agents = []string{
+		`[{"pid": 42, "id": "sess1abc", "kind": "background", "sessionId": "sess-1", "status": "busy", "state": "working"}]`,
+		`[{"pid": 42, "id": "sess1abc", "kind": "background", "sessionId": "sess-1", "status": "idle", "state": "done"}]`,
+	}
+	writeEntry(t, d, inbox.Entry{Text: "please check again", ReceivedAt: d.Now()})
+
+	if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	got := wakeCommands(r)
+	if len(got) != 4 || got[0] != "agents --json --all" || got[1] != "agents --json --all" || got[2] != "stop sess1abc" {
+		t.Fatalf("commands = %q", got)
+	}
+}
+
+func TestWakeLeavesInteractiveAndStoppedSessionsAlone(t *testing.T) {
+	for name, agents := range map[string]string{
+		"interactive": `[{"pid": 42, "kind": "interactive", "sessionId": "sess-1", "status": "idle"}]`,
+		"stopped":     `[{"id": "sess1abc", "kind": "background", "sessionId": "sess-1", "state": "stopped"}]`,
+		"unparsable":  `not json`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := claudeOnPath(t)
+			d, r := wakeDeps(t, hermesConfig, proof.Record{
+				Project: "myapp", RepoRoot: "/repo", Agent: "claude", SessionID: "sess-1", Summary: "s", Path: bin,
+			})
+			r.agents = []string{agents}
+			writeEntry(t, d, inbox.Entry{Text: "again", ReceivedAt: d.Now()})
+			if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK {
+				t.Fatalf("exit = %d", code)
+			}
+			got := wakeCommands(r)
+			if len(got) != 2 || !strings.HasPrefix(got[1], "--bg --resume sess-1") {
+				t.Fatalf("commands = %q", got)
+			}
+		})
+	}
+}
+
+func TestWakeReactsToTheRepliesItDelivered(t *testing.T) {
+	bin := claudeOnPath(t)
+	d, _ := wakeDeps(t, hermesConfig, proof.Record{
+		Project: "myapp", RepoRoot: "/repo", Agent: "claude", SessionID: "sess-1", Summary: "s", Path: bin,
+	})
+	s := &fakeSender{}
+	d.NewSender = func(config.Config, string) (transport.Sender, error) { return s, nil }
+	writeEntry(t, d, inbox.Entry{Text: "make it bigger", MessageID: "1940", ReceivedAt: d.Now()})
+	writeEntry(t, d, inbox.Entry{Reaction: "👍", MessageID: "1941", ReceivedAt: d.Now()})
+
+	if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if strings.Join(s.reactions, ",") != "1940 👀" {
+		t.Fatalf("reactions = %q", s.reactions)
+	}
+}
+
+func TestFailedWakeDoesNotReact(t *testing.T) {
+	bin := claudeOnPath(t)
+	d, r := wakeDeps(t, hermesConfig, proof.Record{
+		Project: "myapp", RepoRoot: "/repo", Agent: "claude", SessionID: "sess-1", Summary: "s", Path: bin,
+	})
+	r.err = errors.New("boom")
+	s := &fakeSender{}
+	d.NewSender = func(config.Config, string) (transport.Sender, error) { return s, nil }
+	writeEntry(t, d, inbox.Entry{Text: "again", MessageID: "1940", ReceivedAt: d.Now()})
+
+	runOut(t, d, "wake", wakeProof)
+	if len(s.reactions) != 0 {
+		t.Fatalf("reactions = %q", s.reactions)
 	}
 }

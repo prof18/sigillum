@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -82,6 +84,9 @@ func runWake(ctx context.Context, d Deps, proofID string) error {
 		env = append(env, "PATH="+rec.Path)
 		argv[0] = lookPath(argv[0], rec.Path)
 	}
+	if rec.Agent == "claude" && filepath.Base(argv[0]) == "claude" {
+		freeBackgroundSession(ctx, d, env, rec.RepoRoot, argv[0], rec.SessionID)
+	}
 	logfile.Event(d.Paths.Log(), d.Now(), "wake", "proof", rec.ID, "agent", rec.Agent, "session", rec.SessionID, "replies", strconv.Itoa(len(entries)))
 	stdout, stderr, runErr := d.Runner.Run(ctx, env, rec.RepoRoot, argv[0], argv[1:]...)
 	writeWakeLog(d, rec.ID, command, stdout, stderr, runErr)
@@ -93,6 +98,7 @@ func runWake(ctx context.Context, d Deps, proofID string) error {
 		}
 		return fmt.Errorf("resume %s session %s: %w", rec.Agent, rec.SessionID, runErr)
 	}
+	ackReplies(ctx, d, cfg, rec.Project, entries)
 	return nil
 }
 
@@ -189,4 +195,66 @@ func (d Deps) wakeLater(proofID string) {
 	if err := detach(exe, "wake", proofID); err != nil {
 		logfile.Event(d.Paths.Log(), d.Now(), "wake-start-failed", "proof", proofID, "error", err.Error())
 	}
+}
+
+// Claude Code background sessions stay alive after their turn, and
+// `claude --bg --resume` then starts a copy beside them. Waiting for a busy
+// session is bounded so a reply is never held back for long.
+const (
+	busyPoll  = 30 * time.Second
+	busyPolls = 60
+)
+
+type claudeSession struct {
+	PID       int    `json:"pid"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	SessionID string `json:"sessionId"`
+	State     string `json:"state"`
+}
+
+// freeBackgroundSession stops sessionID when it is a running Claude Code
+// background session that has finished its turn (its conversation is kept),
+// so the resume continues it instead of starting a copy. A session still
+// working gets time to finish its turn first. Anything else is left alone.
+func freeBackgroundSession(ctx context.Context, d Deps, env []string, dir, claude, sessionID string) {
+	sleep := d.Sleep
+	if sleep == nil {
+		sleep = realSleep
+	}
+	for poll := 0; ; poll++ {
+		s, ok := runningBackgroundSession(ctx, d, env, dir, claude, sessionID)
+		if !ok {
+			return
+		}
+		if s.State != "working" {
+			if _, stderr, err := d.Runner.Run(ctx, env, dir, claude, "stop", s.ID); err != nil {
+				logfile.Event(d.Paths.Log(), d.Now(), "wake-stop-failed", "session", sessionID, "error", strings.TrimSpace(err.Error()+" "+string(stderr)))
+				return
+			}
+			logfile.Event(d.Paths.Log(), d.Now(), "wake-stop", "session", sessionID, "id", s.ID)
+			return
+		}
+		if poll >= busyPolls || sleep(ctx, busyPoll) != nil {
+			logfile.Event(d.Paths.Log(), d.Now(), "wake-busy", "session", sessionID)
+			return
+		}
+	}
+}
+
+func runningBackgroundSession(ctx context.Context, d Deps, env []string, dir, claude, sessionID string) (claudeSession, bool) {
+	out, _, err := d.Runner.Run(ctx, env, dir, claude, "agents", "--json", "--all")
+	if err != nil {
+		return claudeSession{}, false
+	}
+	var sessions []claudeSession
+	if json.Unmarshal(out, &sessions) != nil {
+		return claudeSession{}, false
+	}
+	for _, s := range sessions {
+		if s.SessionID == sessionID && s.Kind == "background" && s.PID > 0 && s.ID != "" {
+			return s, true
+		}
+	}
+	return claudeSession{}, false
 }

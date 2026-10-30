@@ -46,6 +46,17 @@ func (t *Telegram) CreateTopic(ctx context.Context, name string) (string, error)
 	return strconv.FormatInt(topic.ID, 10), nil
 }
 
+// React implements Reactor: emoji becomes the bot's reaction to messageID.
+func (t *Telegram) React(ctx context.Context, messageID, emoji string) error {
+	reaction, err := json.Marshal([]map[string]string{{"type": "emoji", "emoji": emoji}})
+	if err != nil {
+		return err
+	}
+	body := url.Values{"chat_id": {t.ChatID}, "message_id": {messageID}, "reaction": {string(reaction)}}
+	_, err = t.call(ctx, "setMessageReaction", "application/x-www-form-urlencoded", strings.NewReader(body.Encode()))
+	return err
+}
+
 // Send implements Sender. Photos and videos go first (an album when there are
 // two or more, which carries the caption); images outside the photo limits
 // follow as documents, because an album cannot mix them in.
