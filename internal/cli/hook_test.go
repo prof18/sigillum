@@ -354,7 +354,7 @@ func TestStopAsksOnceForTheSkippedWait(t *testing.T) {
 	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
 	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
 	edit(t, repo, "screen.txt", "v2")
-	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "claude", "--session", "s1", "--dir", repo}); code != ExitOK {
+	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "claude", "--session", "s1", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
 		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
 	}
 	recs, _ := proof.List(d.Paths)
@@ -378,7 +378,7 @@ func TestStopAllowsOnceTheWaitStarted(t *testing.T) {
 	args := []string{"--agent", "codex", "--session-id", "s1", "--cwd", repo}
 	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
 	edit(t, repo, "screen.txt", "v2")
-	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "codex", "--session", "s1", "--dir", repo}); code != ExitOK {
+	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "codex", "--session", "s1", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
 		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
 	}
 	if code := Execute(d, []string{"wait", "--dir", repo, "--timeout", "2s"}); code != ExitOK {
@@ -397,7 +397,7 @@ func TestPromptHookCancelsTheSessionsWait(t *testing.T) {
 	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
 	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
 	edit(t, repo, "screen.txt", "v2")
-	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "claude", "--session", "s1", "--dir", repo}); code != ExitOK {
+	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "claude", "--session", "s1", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
 		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
 	}
 	other := []string{"--agent", "claude", "--session-id", "s2", "--cwd", repo}

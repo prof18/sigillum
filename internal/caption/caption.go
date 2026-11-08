@@ -16,6 +16,8 @@ type Input struct {
 	Dirty                         bool
 	BuiltAt, Agent, SessionID     string
 	ProofID                       string
+	// Platforms the change affects, shown on the build line when set.
+	Platforms []string
 }
 
 // Format renders the four-line caption, truncating the summary to fit MaxLen.
@@ -44,8 +46,12 @@ func Format(in Input) string {
 		}
 		who += " " + sid
 	}
+	who = clip(who)
+	if len(in.Platforms) > 0 {
+		who += " · " + clip(strings.Join(in.Platforms, ", "))
+	}
 	rest := fmt.Sprintf("\n%s · %s · %s\nbuilt %s · %s\nsigillum %s",
-		clip(in.Project), clip(in.Branch), sha, clip(built), clip(who), in.ProofID)
+		clip(in.Project), clip(in.Branch), sha, clip(built), who, in.ProofID)
 	summary := strings.TrimSpace(in.Summary)
 	if room := MaxLen - utf8.RuneCountInString(rest); utf8.RuneCountInString(summary) > room {
 		runes := []rune(summary)

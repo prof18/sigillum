@@ -19,16 +19,18 @@ import (
 
 // Record is the JSON stored in PROOFS_DIR/<id>.json.
 type Record struct {
-	ID         string    `json:"id"`
-	Project    string    `json:"project"`
-	RepoRoot   string    `json:"repo_root"`
-	Branch     string    `json:"branch"`
-	SHA        string    `json:"sha"`
-	Dirty      bool      `json:"dirty"`
-	BuiltAt    string    `json:"built_at"`
-	Agent      string    `json:"agent"`
-	SessionID  string    `json:"session_id"`
-	Summary    string    `json:"summary"`
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	RepoRoot  string `json:"repo_root"`
+	Branch    string `json:"branch"`
+	SHA       string `json:"sha"`
+	Dirty     bool   `json:"dirty"`
+	BuiltAt   string `json:"built_at"`
+	Agent     string `json:"agent"`
+	SessionID string `json:"session_id"`
+	Summary   string `json:"summary"`
+	// Platforms lists the platforms the sender said the change affects.
+	Platforms  []string  `json:"platforms,omitempty"`
 	Files      []string  `json:"files"`
 	Backend    string    `json:"backend"`
 	ChatID     string    `json:"chat_id"`

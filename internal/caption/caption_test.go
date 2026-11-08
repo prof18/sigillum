@@ -50,3 +50,12 @@ func TestTruncatesSummary(t *testing.T) {
 		t.Fatalf("summary line does not end with …: %q", first[len(first)-10:])
 	}
 }
+
+func TestPlatforms(t *testing.T) {
+	got := Format(Input{Summary: "s", Project: "p", Branch: "b", SHA: "abc1234", Agent: "claude", ProofID: "id",
+		Platforms: []string{"android", "ios"}})
+	want := "s\np · b · abc1234\nbuilt unknown · claude · android, ios\nsigillum id"
+	if got != want {
+		t.Fatalf("got %q", got)
+	}
+}

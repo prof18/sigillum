@@ -13,7 +13,8 @@ import (
 const BlockReason = "sigillum: this task changed files in %s and no proof was sent.\n" +
 	"Decide whether the change is visible to a user of the app (screens, layout, copy, flows, behaviour you can see). Logic, data or API changes count when they change what the app shows.\n" +
 	"- Visible: build and run the real app, capture it with `sigillum capture` or `sigillum record`, then run:\n" +
-	"  sigillum send <files> --summary \"<what changed, one line>\" --agent %s --session %s\n" +
+	"  sigillum send <files> --platforms <every affected platform> --summary \"<what changed, one line>\" --agent %s --session %s\n" +
+	"  When the change affects several platforms (for example shared code, or edits on Android, iOS and desktop), capture every one of them and send them all in that one send: one platform is not proof for the others.\n" +
 	"- Not visible (refactor, tests, docs, tooling, backend-only): run\n" +
 	"  sigillum skip \"<reason>\"\n" +
 	"- Only if the whole repository has no user interface at all (a CLI, a library, a server with no app in the repo): run\n" +

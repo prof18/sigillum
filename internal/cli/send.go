@@ -23,18 +23,18 @@ import (
 )
 
 func newSend(d Deps) *cobra.Command {
-	var summary, agent, session, builtAt, dir, offscreen, external, projectName string
+	var summary, agent, session, builtAt, dir, offscreen, external, projectName, platformList string
 	cmd := &cobra.Command{
-		Use:   "send FILE...",
+		Use:   "send [PLATFORM=]FILE...",
 		Short: "Send screenshots or recordings to the project's Telegram topic",
-		RunE: func(cmd *cobra.Command, files []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if summary == "" {
 				return usageError{errors.New("--summary is required")}
 			}
-			if len(files) == 0 {
+			if len(args) == 0 {
 				return usageError{errors.New("give at least one file")}
 			}
-			if len(files) > media.MaxFilesPerProof {
+			if len(args) > media.MaxFilesPerProof {
 				return usageError{fmt.Errorf("at most %d files per send", media.MaxFilesPerProof)}
 			}
 			offscreen = strings.TrimSpace(offscreen)
@@ -42,8 +42,22 @@ func newSend(d Deps) *cobra.Command {
 			if offscreen != "" && external != "" {
 				return usageError{errors.New("--offscreen and --external cannot be used together")}
 			}
-			if agent != "manual" && offscreen == "" && external == "" {
-				if err := requireCaptures(d, files); err != nil {
+			platforms, err := parsePlatforms(platformList)
+			if err != nil {
+				return usageError{err}
+			}
+			parsed := parseSendFiles(args)
+			files := make([]string, 0, len(parsed))
+			for _, f := range parsed {
+				files = append(files, f.path)
+			}
+			if agent != "manual" {
+				if offscreen == "" && external == "" {
+					if err := requireCaptures(d, files); err != nil {
+						return err
+					}
+				}
+				if err := requireCoverage(d.Paths, platforms, parsed); err != nil {
 					return err
 				}
 			}
@@ -53,7 +67,7 @@ func newSend(d Deps) *cobra.Command {
 			case external != "":
 				summary = "[captured by " + external + "] " + summary
 			}
-			return runSend(cmd, d, sendInput{files: files, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir, project: strings.TrimSpace(projectName)})
+			return runSend(cmd, d, sendInput{files: files, platforms: platforms, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir, project: strings.TrimSpace(projectName)})
 		},
 	}
 	f := cmd.Flags()
@@ -64,6 +78,7 @@ func newSend(d Deps) *cobra.Command {
 	f.StringVar(&dir, "dir", ".", "a directory inside the repository")
 	f.StringVar(&offscreen, "offscreen", "", "agents only: why the real app could not be captured; the caption says it is an offscreen render")
 	f.StringVar(&projectName, "project", "", "send to this project's topic instead of the repository's, so its replies reach this session")
+	f.StringVar(&platformList, "platforms", "", "comma-separated platforms this change affects; agents must pass it and send a capture of each (label a file as <platform>=<file> when needed)")
 	f.StringVar(&external, "external", "", "agents only: the tool that took a real capture of the running app; the caption says it was captured by that tool")
 	return cmd
 }
@@ -92,7 +107,7 @@ func requireCaptures(d Deps, files []string) error {
 }
 
 type sendInput struct {
-	files                                          []string
+	files, platforms                               []string
 	summary, agent, session, builtAt, dir, project string
 }
 
@@ -131,7 +146,7 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	rec := proof.Record{
 		ID: proof.NewID(d.Now(), nil), Project: info.Name, RepoRoot: info.Root, Branch: info.Branch,
 		SHA: info.SHA, Dirty: info.Dirty, BuiltAt: in.builtAt, Agent: in.agent, SessionID: in.session,
-		Summary: in.summary, Backend: cfg.Backend, ChatID: chatID(cfg), ThreadID: thread,
+		Summary: in.summary, Platforms: in.platforms, Backend: cfg.Backend, ChatID: chatID(cfg), ThreadID: thread,
 		Path: d.getenv("PATH"),
 	}
 	for _, f := range files {
@@ -139,7 +154,7 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	}
 	text := caption.Format(caption.Input{
 		Summary: in.summary, Project: info.Name, Branch: info.Branch, SHA: info.SHA, Dirty: info.Dirty,
-		BuiltAt: in.builtAt, Agent: in.agent, SessionID: in.session, ProofID: rec.ID,
+		BuiltAt: in.builtAt, Agent: in.agent, SessionID: in.session, ProofID: rec.ID, Platforms: in.platforms,
 	})
 	// Fingerprint before uploading, so edits made during the upload stay uncleared.
 	fp, fpErr := gitfp.Compute(ctx, d.Runner, info.Root)

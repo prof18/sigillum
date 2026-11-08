@@ -28,6 +28,7 @@ The user reviews your work from their phone. When a task changes something a use
 - Static change: take a screenshot with `sigillum capture ios|android|web|desktop …`.
 - Flow or animation: `sigillum record start <platform> …`, drive the flow, then `sigillum record stop <platform>`. There is no length limit, but uploads must stay under 50 MB.
 - Capture the whole screen, window or page.
+- Every platform the change affects needs its own capture. A change on several platforms (shared code, or edits for Android, iOS, desktop, web or anything else the project runs on) needs one capture per platform, all in the same send: proof from one platform does not stand in for the others. If one platform cannot be captured, say which and why in `--summary`.
 - Keep capture files out of the repository: use the default output paths. A capture saved inside the repository changes the working tree and triggers the hook again.
 
 ## 4. Data
@@ -42,7 +43,8 @@ The user reviews your work from their phone. When a task changes something a use
 
 ## 6. Send
 
-- Run `sigillum send FILES --summary "<what changed, one line>" --agent <claude|codex|pi> --session <id> --built-at <time the build finished>`.
+- Run `sigillum send FILES --platforms <every affected platform, comma-separated> --summary "<what changed, one line>" --agent <claude|codex|pi> --session <id> --built-at <time the build finished>`.
+- `send` refuses when a platform in `--platforms` has no capture. It knows the platform of files from `sigillum capture` and `sigillum record`; label any other file as `<platform>=<file>` (for example `desktop=/path/shot.png` with `--external`).
 - Take `--agent` and `--session` from the hook message when you have one.
 
 ## 7. Wait

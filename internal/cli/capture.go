@@ -261,7 +261,7 @@ func (d Deps) shoot(ctx context.Context, platform, out string, take func(string)
 		return err
 	}
 	logfile.Event(d.Paths.Log(), d.Now(), "capture", "platform", platform, "out", path)
-	if err := markMade(d.Paths, path); err != nil {
+	if err := markMade(d.Paths, platform, path); err != nil {
 		logfile.Event(d.Paths.Log(), d.Now(), "made-failed", "error", err.Error())
 	}
 	d.remember(ctx, ".", e)
@@ -456,7 +456,7 @@ func newRecordStop(d Deps) *cobra.Command {
 				return err
 			}
 			logfile.Event(d.Paths.Log(), d.Now(), "record-stop", "platform", platform, "id", st.ID, "out", path)
-			if err := markMade(d.Paths, path); err != nil {
+			if err := markMade(d.Paths, platform, path); err != nil {
 				logfile.Event(d.Paths.Log(), d.Now(), "made-failed", "error", err.Error())
 			}
 			if dir := st.Meta["dir"]; dir != "" {

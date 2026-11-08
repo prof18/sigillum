@@ -16,9 +16,21 @@ const madeMax = 500
 
 func madePath(p paths.Paths) string { return filepath.Join(p.State, "captures-made.txt") }
 
-// markMade records a file made by capture or record, so `send --agent` also
-// accepts captures saved with --out outside the captures directory.
-func markMade(p paths.Paths, file string) error {
+// made is one line of the made list: "<platform>\t<abs path>". Lines written
+// before platforms were recorded hold only the path.
+type made struct{ platform, path string }
+
+func (m made) line() string {
+	if m.platform == "" {
+		return m.path
+	}
+	return m.platform + "\t" + m.path
+}
+
+// markMade records a file made by capture or record on platform, so `send
+// --agent` also accepts captures saved with --out outside the captures
+// directory and knows which platform they show.
+func markMade(p paths.Paths, platform, file string) error {
 	abs, err := absResolved(file)
 	if err != nil {
 		return err
@@ -26,33 +38,55 @@ func markMade(p paths.Paths, file string) error {
 	path := madePath(p)
 	return lockfile.With(path+".lock", func() error {
 		list := readMade(path)
-		list = append(slices.DeleteFunc(list, func(s string) bool { return s == abs }), abs)
+		list = append(slices.DeleteFunc(list, func(m made) bool { return m.path == abs }), made{platform, abs})
 		if len(list) > madeMax {
 			list = list[len(list)-madeMax:]
 		}
+		var b strings.Builder
+		for _, m := range list {
+			b.WriteString(m.line() + "\n")
+		}
 		tmp := path + ".tmp"
-		if err := os.WriteFile(tmp, []byte(strings.Join(list, "\n")+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
 			return err
 		}
 		return os.Rename(tmp, path)
 	})
 }
 
-func wasMade(p paths.Paths, abs string) bool {
-	return slices.Contains(readMade(madePath(p)), abs)
+// lookupMade reports whether capture or record made abs, and on which platform
+// ("" when not recorded).
+func lookupMade(p paths.Paths, abs string) (platform string, ok bool) {
+	for _, m := range readMade(madePath(p)) {
+		if m.path == abs {
+			return m.platform, true
+		}
+	}
+	return "", false
 }
 
-func readMade(path string) []string {
+func wasMade(p paths.Paths, abs string) bool {
+	_, ok := lookupMade(p, abs)
+	return ok
+}
+
+func readMade(path string) []made {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
-	var list []string
+	var list []made
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		if line := strings.TrimSpace(sc.Text()); line != "" {
-			list = append(list, line)
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		if platform, file, ok := strings.Cut(line, "\t"); ok {
+			list = append(list, made{platform, file})
+		} else {
+			list = append(list, made{path: line})
 		}
 	}
 	return list

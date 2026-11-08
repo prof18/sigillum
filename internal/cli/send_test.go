@@ -142,7 +142,7 @@ func TestSendSavesProofAndTopic(t *testing.T) {
 		return ""
 	}
 	out := d.Stdout.(interface{ String() string })
-	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "new picker", "--agent", "claude", "--session", "sess-1", "--built-at", "2026-10-26T10:14:00Z", "--dir", repo})
+	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "new picker", "--agent", "claude", "--session", "sess-1", "--built-at", "2026-10-26T10:14:00Z", "--platforms", "desktop", "--dir", repo})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -255,7 +255,7 @@ func TestAgentSendNeedsARealCapture(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"1"}}
 	d := sendDeps(t, hermesConfig, s)
-	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "claude", "--dir", repo})
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "claude", "--platforms", "desktop", "--dir", repo})
 	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "sigillum capture") {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -272,7 +272,7 @@ func TestAgentSendOffscreenIsLabelled(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"1"}}
 	d := sendDeps(t, hermesConfig, s)
-	code := Execute(d, []string{"send", pngFile(t), "--summary", "RTL layout", "--agent", "codex", "--offscreen", "screen is locked", "--dir", repo})
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "RTL layout", "--agent", "codex", "--offscreen", "screen is locked", "--platforms", "android", "--dir", repo})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -285,7 +285,7 @@ func TestAgentSendExternalIsLabelled(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"1"}}
 	d := sendDeps(t, hermesConfig, s)
-	code := Execute(d, []string{"send", pngFile(t), "--summary", "RTL layout", "--agent", "claude", "--external", "atc exec android screenshot", "--dir", repo})
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "RTL layout", "--agent", "claude", "--external", "atc exec android screenshot", "--platforms", "android", "--dir", repo})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -298,7 +298,7 @@ func TestAgentSendRejectionMentionsExternal(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"1"}}
 	d := sendDeps(t, hermesConfig, s)
-	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "claude", "--dir", repo})
+	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "claude", "--platforms", "desktop", "--dir", repo})
 	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "--external") {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -327,10 +327,10 @@ func TestAgentSendAcceptsCaptureOutPaths(t *testing.T) {
 	if err := os.WriteFile(out, src, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := markMade(d.Paths, out); err != nil {
+	if err := markMade(d.Paths, "desktop", out); err != nil {
 		t.Fatal(err)
 	}
-	if code := Execute(d, []string{"send", out, "--summary", "x", "--agent", "pi", "--dir", repo}); code != ExitOK {
+	if code := Execute(d, []string{"send", out, "--summary", "x", "--agent", "pi", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 }
@@ -345,7 +345,7 @@ func TestAgentSendWithRelativeStateDir(t *testing.T) {
 	t.Chdir(filepath.Dir(d.Paths.State))
 	d.Paths.State = filepath.Base(d.Paths.State)
 	shot := capturedPNG(t, d)
-	if code := Execute(d, []string{"send", shot, "--summary", "x", "--agent", "pi", "--dir", repo}); code != ExitOK {
+	if code := Execute(d, []string{"send", shot, "--summary", "x", "--agent", "pi", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 }
@@ -356,7 +356,7 @@ func TestSendProjectOverridesTheRepositoryProject(t *testing.T) {
 	d := sendDeps(t, hermesConfig, s)
 	out := d.Stdout.(interface{ String() string })
 	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "article check", "--agent", "claude",
-		"--session", "sess-2", "--dir", repo, "--project", "article-checks"})
+		"--session", "sess-2", "--platforms", "desktop", "--dir", repo, "--project", "article-checks"})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -373,5 +373,97 @@ func TestSendProjectOverridesTheRepositoryProject(t *testing.T) {
 	}
 	if !strings.Contains(s.captions[0], "article-checks") {
 		t.Fatalf("caption = %q", s.captions[0])
+	}
+}
+
+// capturedOn writes a screenshot named the way `sigillum capture platform` names it.
+func capturedOn(t *testing.T, d Deps, platform, suffix string) string {
+	t.Helper()
+	src, err := os.ReadFile(capturedPNG(t, d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(d.Paths.Captures(), platform+"-20261026T101500Z-"+suffix+".png")
+	if err := os.WriteFile(path, src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAgentSendMustShowEveryDeclaredPlatform(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	ios := capturedOn(t, d, "ios", "aaaaaa")
+	android := capturedOn(t, d, "android", "bbbbbb")
+	stderr := d.Stderr.(interface{ String() string })
+
+	code := Execute(d, []string{"send", ios, "--summary", "x", "--agent", "claude", "--platforms", "ios,Android, desktop", "--dir", repo})
+	if code != ExitUsage || !strings.Contains(stderr.String(), "no capture shows android, desktop") {
+		t.Fatalf("exit = %d, stderr = %v", code, stderr)
+	}
+	if len(s.sent) != 0 {
+		t.Fatal("sent proof missing platforms")
+	}
+
+	// An external desktop capture is labelled with its platform.
+	ext := pngFile(t)
+	code = Execute(d, []string{"send", ios, android, "desktop=" + ext, "--summary", "x", "--agent", "claude",
+		"--platforms", "ios,android,desktop", "--external", "screencapture", "--dir", repo})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, stderr)
+	}
+	if len(s.sent[0]) != 3 {
+		t.Fatalf("files sent = %d", len(s.sent[0]))
+	}
+	recs, _ := proof.List(d.Paths)
+	if got := strings.Join(recs[0].Platforms, ","); got != "ios,android,desktop" {
+		t.Fatalf("platforms = %q", got)
+	}
+	if !strings.Contains(s.captions[0], "claude · ios, android, desktop") {
+		t.Fatalf("caption = %q", s.captions[0])
+	}
+}
+
+func TestAgentSendNeedsPlatforms(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "codex", "--dir", repo})
+	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "--platforms is required") {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+}
+
+func TestAgentSendUnknownPlatformNeedsALabel(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	ios := capturedOn(t, d, "ios", "aaaaaa")
+	ext := pngFile(t)
+	code := Execute(d, []string{"send", ios, ext, "--summary", "x", "--agent", "claude",
+		"--platforms", "ios,android", "--external", "adb exec-out screencap", "--dir", repo})
+	stderr := d.Stderr.(interface{ String() string }).String()
+	if code != ExitUsage || !strings.Contains(stderr, "no capture shows android") || !strings.Contains(stderr, "<platform>=<file>") {
+		t.Fatalf("exit = %d, stderr = %v", code, stderr)
+	}
+}
+
+func TestAgentSendOutPathKeepsItsPlatform(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	out := filepath.Join(t.TempDir(), "shot.png")
+	src, _ := os.ReadFile(pngFile(t))
+	if err := os.WriteFile(out, src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := markMade(d.Paths, "android", out); err != nil {
+		t.Fatal(err)
+	}
+	ios := capturedOn(t, d, "ios", "aaaaaa")
+	code := Execute(d, []string{"send", ios, out, "--summary", "x", "--agent", "pi", "--platforms", "ios,android", "--dir", repo})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 }
