@@ -52,6 +52,7 @@ The user reviews your work from their phone. When a task changes something a use
 - `APPROVED`: done.
 - `FEEDBACK`: apply it as the user's next instruction (open the listed media files to see annotations), then send new proof.
 - `NO_FEEDBACK` or `NO_REPLY_CHANNEL`: finish normally. A reply that comes later resumes your session with it.
+- `RESOLVED_IN_CHAT`: the user wrote to you in the chat, so the wait stopped. Their chat message is the answer; act on it. If you answer the proof in chat without that hook (for example after asking the user there), run `sigillum wait --cancel`.
 
 ## 8. Skip
 

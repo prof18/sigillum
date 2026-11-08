@@ -1,5 +1,5 @@
 {
-  "description": "sigillum: require visual proof or an explicit skip when a task changed files",
+  "description": "sigillum: require visual proof or an explicit skip when a task changed files, and stop waiting on Telegram once the user answers in chat",
   "hooks": {
     "SessionStart": [
       {
@@ -7,6 +7,17 @@
           {
             "type": "command",
             "command": "sigillum hook session-start --agent claude",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sigillum hook prompt --agent claude",
             "timeout": 15
           }
         ]

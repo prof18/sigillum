@@ -40,8 +40,9 @@ func TestClaudeHooks(t *testing.T) {
 	}
 	readJSON(t, "hooks/hooks.json", &f)
 	for event, want := range map[string]string{
-		"SessionStart": "sigillum hook session-start --agent claude",
-		"Stop":         "sigillum hook stop --agent claude",
+		"SessionStart":     "sigillum hook session-start --agent claude",
+		"Stop":             "sigillum hook stop --agent claude",
+		"UserPromptSubmit": "sigillum hook prompt --agent claude",
 	} {
 		groups := f.Hooks[event]
 		if len(groups) != 1 || len(groups[0].Hooks) != 1 {

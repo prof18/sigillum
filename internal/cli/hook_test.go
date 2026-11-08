@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prof18/sigillum/internal/hook"
 	"github.com/prof18/sigillum/internal/proof"
@@ -385,5 +386,39 @@ func TestStopAllowsOnceTheWaitStarted(t *testing.T) {
 	}
 	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
 		t.Fatal("blocked after the wait")
+	}
+}
+
+func TestPromptHookCancelsTheSessionsWait(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, hermesConfig)
+	clock := &fakeClock{now: d.Now()}
+	d.Now, d.Sleep = clock.Now, clock.Sleep
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "screen.txt", "v2")
+	if code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "x", "--agent", "claude", "--session", "s1", "--dir", repo}); code != ExitOK {
+		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
+	}
+	other := []string{"--agent", "claude", "--session-id", "s2", "--cwd", repo}
+	clock.onSleep = func(time.Time) {
+		switch len(clock.slept) {
+		case 1:
+			// Another session's prompt leaves this wait alone.
+			if out := hookRun(t, d, "", append([]string{"prompt"}, other...)...); out != "" {
+				t.Errorf("prompt printed %q", out)
+			}
+		case 2:
+			if out := hookRun(t, d, "", append([]string{"prompt"}, args...)...); out != "" {
+				t.Errorf("prompt printed %q", out)
+			}
+		}
+	}
+	out, code := runOut(t, d, "wait", "--dir", repo, "--background")
+	if code != ExitOK || out != "RESOLVED_IN_CHAT\n" {
+		t.Fatalf("exit=%d out=%q", code, out)
+	}
+	if len(clock.slept) != 2 {
+		t.Fatalf("slept = %v", clock.slept)
 	}
 }

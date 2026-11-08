@@ -310,3 +310,72 @@ func TestWaitReactsToTheRepliesItReturns(t *testing.T) {
 		t.Fatalf("reactions = %q", s.reactions)
 	}
 }
+
+func TestWaitStopsWhenCancelled(t *testing.T) {
+	d, clock, _ := waitDeps(t, hermesConfig)
+	id := "20261026T101500Z-a1b2c3"
+	if err := proof.Save(d.Paths, proof.Record{ID: id, Project: "myapp", MessageIDs: []string{"55"}, SentAt: clock.now}); err != nil {
+		t.Fatal(err)
+	}
+	s := &fakeSender{}
+	d.NewSender = func(config.Config, string) (transport.Sender, error) { return s, nil }
+	clock.onSleep = func(time.Time) {
+		if len(clock.slept) == 2 {
+			if out, code := runOut(t, d, "wait", id, "--cancel"); code != ExitOK || out != "CANCELLED\n" {
+				t.Errorf("cancel: exit=%d out=%q", code, out)
+			}
+		}
+	}
+	out, code := runOut(t, d, "wait", id)
+	if code != ExitOK || out != "RESOLVED_IN_CHAT\n" {
+		t.Fatalf("exit=%d out=%q", code, out)
+	}
+	if len(clock.slept) != 2 {
+		t.Fatalf("slept = %v", clock.slept)
+	}
+	if strings.Join(s.reactions, ",") != "55 👌" {
+		t.Fatalf("reactions = %q", s.reactions)
+	}
+	if _, err := os.Stat(d.Paths.WaitCancel(id)); !os.IsNotExist(err) {
+		t.Fatalf("cancel marker left: %v", err)
+	}
+}
+
+func TestWaitCancelWithNoWaitRunning(t *testing.T) {
+	d, _, repo := waitDeps(t, hermesConfig)
+	if out, code := runOut(t, d, "wait", "--dir", repo, "--cancel"); code != ExitOK || out != "NOT_WAITING\n" {
+		t.Fatalf("exit=%d out=%q", code, out)
+	}
+	if _, err := os.Stat(d.Paths.WaitCancel("20261026T101500Z-a1b2c3")); !os.IsNotExist(err) {
+		t.Fatalf("marker written with no wait: %v", err)
+	}
+}
+
+func TestWaitIgnoresAStaleCancel(t *testing.T) {
+	d, _, repo := waitDeps(t, hermesConfig)
+	id := "20261026T101500Z-a1b2c3"
+	if err := os.MkdirAll(filepath.Dir(d.Paths.WaitCancel(id)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.Paths.WaitCancel(id), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := runOut(t, d, "wait", "--dir", repo, "--timeout", "4s"); code != ExitOK || out != "NO_FEEDBACK\n" {
+		t.Fatalf("exit=%d out=%q", code, out)
+	}
+}
+
+func TestWaitReportsARepliedProofEvenWhenCancelled(t *testing.T) {
+	d, clock, _ := waitDeps(t, hermesConfig)
+	id := "20261026T101500Z-a1b2c3"
+	clock.onSleep = func(now time.Time) {
+		if len(clock.slept) == 1 {
+			writeEntry(t, d, inbox.Entry{Text: "the button is clipped", ReceivedAt: now})
+			_ = os.WriteFile(d.Paths.WaitCancel(id), nil, 0o600)
+		}
+	}
+	out, code := runOut(t, d, "wait", id)
+	if code != ExitOK || out != "FEEDBACK\nthe button is clipped\n" {
+		t.Fatalf("exit=%d out=%q", code, out)
+	}
+}

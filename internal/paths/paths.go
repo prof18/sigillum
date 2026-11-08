@@ -69,6 +69,12 @@ func (p Paths) WaitLock(proofID string) string {
 	return filepath.Join(p.State, "waits", proofID+".lock")
 }
 
+// WaitCancel is a marker that, when present, tells the `sigillum wait` holding WaitLock(proofID)
+// that the user answered in the agent's chat, so it stops waiting.
+func (p Paths) WaitCancel(proofID string) string {
+	return filepath.Join(p.State, "waits", proofID+".cancel")
+}
+
 // WakeLock serialises the `sigillum wake` runs of one proof.
 func (p Paths) WakeLock(proofID string) string {
 	return filepath.Join(p.State, "waits", proofID+".wake.lock")

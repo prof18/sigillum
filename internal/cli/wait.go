@@ -13,6 +13,7 @@ import (
 	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/inbox"
 	"github.com/prof18/sigillum/internal/lockfile"
+	"github.com/prof18/sigillum/internal/logfile"
 	"github.com/prof18/sigillum/internal/project"
 	"github.com/prof18/sigillum/internal/proof"
 )
@@ -31,14 +32,28 @@ const (
 func newWait(d Deps) *cobra.Command {
 	var dir string
 	var timeout time.Duration
-	var background bool
+	var background, cancel bool
 	cmd := &cobra.Command{
 		Use:   "wait [PROOF_ID]",
-		Short: "Wait for the user's reply to a proof and print APPROVED, FEEDBACK or NO_FEEDBACK",
+		Short: "Wait for the user's reply to a proof and print APPROVED, FEEDBACK, NO_FEEDBACK or RESOLVED_IN_CHAT",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(d.Paths)
 			if err != nil {
+				return err
+			}
+			if cancel {
+				rec, err := targetProof(cmd.Context(), d, args, dir)
+				if err != nil {
+					return err
+				}
+				result := "NOT_WAITING"
+				if ok, err := cancelWait(d, rec.ID); err != nil {
+					return err
+				} else if ok {
+					result = "CANCELLED"
+				}
+				_, err = fmt.Fprintln(d.Stdout, result)
 				return err
 			}
 			if cfg.Backend == config.BackendExec {
@@ -66,8 +81,21 @@ func newWait(d Deps) *cobra.Command {
 			// The lock tells the stop hook a wait was started, and tells
 			// `sigillum wake` someone is listening for these replies.
 			return lockfile.With(d.Paths.WaitLock(rec.ID), func() error {
-				entries, err := pollInbox(cmd.Context(), d, rec.ID, timeout)
+				// A marker left by a cancel that raced the end of an earlier wait.
+				if err := removeIfExists(d.Paths.WaitCancel(rec.ID)); err != nil {
+					return err
+				}
+				entries, cancelled, err := pollInbox(cmd.Context(), d, rec.ID, timeout)
 				if err != nil {
+					return err
+				}
+				if cancelled {
+					logfile.Event(d.Paths.Log(), d.Now(), "wait-resolved-in-chat", "proof", rec.ID)
+					reactToProof(cmd.Context(), d, cfg, rec, ResolvedInChatReaction)
+					if err := removeIfExists(d.Paths.WaitCancel(rec.ID)); err != nil {
+						return err
+					}
+					_, err := fmt.Fprintln(d.Stdout, "RESOLVED_IN_CHAT")
 					return err
 				}
 				if len(entries) == 0 {
@@ -85,6 +113,7 @@ func newWait(d Deps) *cobra.Command {
 	cmd.Flags().StringVar(&dir, "dir", ".", "a directory inside the repository")
 	cmd.Flags().DurationVar(&timeout, "timeout", config.DefaultWait, "how long to wait (default: config wait_timeout)")
 	cmd.Flags().BoolVar(&background, "background", false, "running as a background command: wait up to background_wait_timeout (default 115m)")
+	cmd.Flags().BoolVar(&cancel, "cancel", false, "stop a running wait for the proof, because the user answered in the agent's chat")
 	return cmd
 }
 
@@ -112,10 +141,32 @@ func targetProof(ctx context.Context, d Deps, args []string, dir string) (proof.
 	return rec, nil
 }
 
+// cancelWait asks the `sigillum wait` running for proofID to stop and reports
+// whether one was running. With none running it writes nothing.
+func cancelWait(d Deps, proofID string) (bool, error) {
+	free, err := lockfile.Try(d.Paths.WaitLock(proofID), func() error { return nil })
+	if err != nil || free {
+		return false, err
+	}
+	if err := os.WriteFile(d.Paths.WaitCancel(proofID), nil, 0o600); err != nil {
+		return false, err
+	}
+	logfile.Event(d.Paths.Log(), d.Now(), "wait-cancel", "proof", proofID)
+	return true, nil
+}
+
+func removeIfExists(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // pollInbox returns the unread entries once some arrive, collecting until the
 // inbox has been quiet for replyQuiet with nothing pending (capped at
-// replyCollectMax), or nil when timeout passes first.
-func pollInbox(ctx context.Context, d Deps, proofID string, timeout time.Duration) ([]inbox.Entry, error) {
+// replyCollectMax), or nil when timeout passes first. cancelled is true when
+// `sigillum wait --cancel` asked it to stop before any reply arrived.
+func pollInbox(ctx context.Context, d Deps, proofID string, timeout time.Duration) (entries []inbox.Entry, cancelled bool, err error) {
 	sleep := d.Sleep
 	if sleep == nil {
 		sleep = realSleep
@@ -125,10 +176,15 @@ func pollInbox(ctx context.Context, d Deps, proofID string, timeout time.Duratio
 	for {
 		entries, err := inbox.Unread(d.Paths, proofID)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if len(entries) > 0 {
-			return collect(ctx, d, sleep, proofID, len(entries))
+			entries, err := collect(ctx, d, sleep, proofID, len(entries))
+			return entries, false, err
+		}
+		// A reply that arrived first still wins: it is checked above.
+		if _, err := os.Stat(d.Paths.WaitCancel(proofID)); err == nil {
+			return nil, true, nil
 		}
 		left := deadline.Sub(d.Now())
 		if left <= 0 {
@@ -138,10 +194,10 @@ func pollInbox(ctx context.Context, d Deps, proofID string, timeout time.Duratio
 				deadline, extended = deadline.Add(replyCollectMax), true
 				continue
 			}
-			return nil, nil
+			return nil, false, nil
 		}
 		if err := sleep(ctx, min(waitPoll, left)); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 }

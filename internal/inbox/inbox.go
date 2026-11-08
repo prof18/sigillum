@@ -273,6 +273,14 @@ func Prune(p paths.Paths, now time.Time) error {
 			}
 		}
 	}
+	// Cancel markers a wait never picked up.
+	if marks, err := filepath.Glob(filepath.Join(filepath.Dir(p.WaitLock("x")), "*.cancel")); err == nil {
+		for _, m := range marks {
+			if info, err := os.Stat(m); err == nil && now.Sub(info.ModTime()) > SessionRetention {
+				keep(os.Remove(m))
+			}
+		}
+	}
 	if logs, err := os.ReadDir(p.WakeLogs()); err == nil {
 		for _, l := range logs {
 			if info, err := l.Info(); err == nil && now.Sub(info.ModTime()) > ReadRetention {

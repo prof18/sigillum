@@ -29,9 +29,9 @@ const hookDeadline = 12 * time.Second
 func newHook(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook",
-		Short: "Agent hooks: record the session baseline and require proof before stopping",
+		Short: "Agent hooks: record the session baseline, require proof before stopping, stop waits the user answered in chat",
 	}
-	cmd.AddCommand(newHookEvent(d, "session-start"), newHookEvent(d, "stop"))
+	cmd.AddCommand(newHookEvent(d, "session-start"), newHookEvent(d, "stop"), newHookEvent(d, "prompt"))
 	return cmd
 }
 
@@ -40,8 +40,8 @@ func newHook(d Deps) *cobra.Command {
 func newHookEvent(d Deps, event string) *cobra.Command {
 	var agent, sessionID, cwd string
 	answer := func(reason string) {
-		// SessionStart stdout becomes agent context, so session-start prints
-		// nothing; Codex needs JSON on stdout from Stop.
+		// SessionStart and UserPromptSubmit stdout becomes agent context, so
+		// session-start and prompt print nothing; Codex needs JSON on stdout from Stop.
 		if event != "stop" {
 			return
 		}
@@ -95,6 +95,10 @@ func runHook(ctx context.Context, d Deps, event, agent, sessionID, cwd string) (
 	}
 	if cwd == "" {
 		cwd = payload.CWD
+	}
+	if event == "prompt" {
+		cancelSessionWaits(d, agent, sessionID)
+		return "", nil
 	}
 	if cwd == "" {
 		cwd = "."
@@ -193,6 +197,31 @@ func unwaitedProof(d Deps, agent, sessionID string) string {
 		return r.ID
 	}
 	return ""
+}
+
+// cancelSessionWaits stops the background `sigillum wait`s of this session's
+// recent proofs: the user just wrote in the agent's chat, so they are not
+// answering on Telegram. A reply that still comes there reaches `sigillum wake`.
+func cancelSessionWaits(d Deps, agent, sessionID string) {
+	if sessionID == "" || sessionID == "unknown" {
+		return
+	}
+	recs, err := proof.List(d.Paths)
+	if err != nil {
+		logfile.Event(d.Paths.Log(), d.Now(), "hook-error", "event", "prompt", "error", err.Error())
+		return
+	}
+	for _, r := range recs {
+		if d.Now().Sub(r.SentAt) > config.MaxBackgroundWait {
+			return
+		}
+		if r.Agent != agent || r.SessionID != sessionID {
+			continue
+		}
+		if _, err := cancelWait(d, r.ID); err != nil {
+			logfile.Event(d.Paths.Log(), d.Now(), "hook-error", "event", "prompt", "proof", r.ID, "error", err.Error())
+		}
+	}
 }
 
 // enabled reads the config without validating it, so an unfinished config
