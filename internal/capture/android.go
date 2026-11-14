@@ -52,8 +52,9 @@ func AndroidRecording(start StartFunc, r execx.Runner, serial, out string) Recor
 				return err
 			}
 			segments++
-			done := make(chan error, 1)
-			go func() { done <- p.Wait() }()
+			// The exit status tells nothing here: the segment length does.
+			done := make(chan struct{})
+			go func() { _ = p.Wait(); close(done) }()
 			select {
 			case <-done:
 				// screenrecord reached its limit: keep recording in a new

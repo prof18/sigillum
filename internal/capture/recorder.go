@@ -72,8 +72,9 @@ func untilStopped(ctx context.Context, start StartFunc, stop <-chan struct{}, na
 		return fmt.Errorf("interrupt %s: %w", name, err)
 	}
 	select {
-	case <-done:
+	case err := <-done:
 		// The exit status after SIGINT varies; the output check decides.
+		_ = err
 		return nil
 	case <-time.After(finishTimeout):
 		_ = p.Signal(os.Kill)
