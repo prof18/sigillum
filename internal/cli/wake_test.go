@@ -241,11 +241,29 @@ func TestWakeLetsAWorkingBackgroundSessionFinishItsTurnFirst(t *testing.T) {
 	}
 }
 
-func TestWakeLeavesInteractiveAndStoppedSessionsAlone(t *testing.T) {
+func TestWakeHoldsRepliesForASessionOpenInAChat(t *testing.T) {
+	bin := claudeOnPath(t)
+	d, r := wakeDeps(t, hermesConfig, proof.Record{
+		Project: "myapp", RepoRoot: "/repo", Agent: "claude", SessionID: "sess-1", Summary: "s", Path: bin,
+	})
+	r.agents = []string{`[{"pid": 42, "kind": "interactive", "sessionId": "sess-1", "status": "idle"}]`}
+	writeEntry(t, d, inbox.Entry{Text: "again", ReceivedAt: d.Now()})
+	if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK {
+		t.Fatalf("exit = %d", code)
+	}
+	if got := wakeCommands(r); len(got) != 1 || got[0] != "agents --json --all" {
+		t.Fatalf("commands = %q", got)
+	}
+	if left, _ := inbox.Unread(d.Paths, wakeProof); len(left) != 1 {
+		t.Fatalf("unread = %+v", left)
+	}
+}
+
+func TestWakeLeavesStoppedSessionsAlone(t *testing.T) {
 	for name, agents := range map[string]string{
-		"interactive": `[{"pid": 42, "kind": "interactive", "sessionId": "sess-1", "status": "idle"}]`,
-		"stopped":     `[{"id": "sess1abc", "kind": "background", "sessionId": "sess-1", "state": "stopped"}]`,
-		"unparsable":  `not json`,
+		"stopped":             `[{"id": "sess1abc", "kind": "background", "sessionId": "sess-1", "state": "stopped"}]`,
+		"interactive, exited": `[{"kind": "interactive", "sessionId": "sess-1"}]`,
+		"unparsable":          `not json`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			bin := claudeOnPath(t)

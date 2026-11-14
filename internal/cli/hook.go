@@ -29,9 +29,9 @@ const hookDeadline = 12 * time.Second
 func newHook(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook",
-		Short: "Agent hooks: record the session baseline, require proof before stopping, stop waits the user answered in chat",
+		Short: "Agent hooks: record the session baseline, require proof before stopping, stop waits the user answered in chat, wake the open session with late replies",
 	}
-	cmd.AddCommand(newHookEvent(d, "session-start"), newHookEvent(d, "stop"), newHookEvent(d, "prompt"))
+	cmd.AddCommand(newHookEvent(d, "session-start"), newHookEvent(d, "stop"), newHookEvent(d, "prompt"), newHookRewake(d))
 	return cmd
 }
 

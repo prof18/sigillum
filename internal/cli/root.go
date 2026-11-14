@@ -49,6 +49,10 @@ type Deps struct {
 	Start capture.StartFunc
 	// Detach starts `sigillum wake` in the background; nil means execx.Detach.
 	Detach func(name string, args ...string) error
+	// Getppid and Alive let `sigillum hook rewake` notice its agent exited;
+	// nil means os.Getppid and a signal 0 probe.
+	Getppid func() int
+	Alive   func(pid int) bool
 	// NewSender overrides the backend sender in tests.
 	NewSender func(cfg config.Config, project string) (transport.Sender, error)
 }
@@ -84,6 +88,11 @@ func Execute(d Deps, args []string) int {
 	err := root.ExecuteContext(context.Background())
 	if err == nil {
 		return ExitOK
+	}
+	var re rewakeExit
+	if errors.As(err, &re) {
+		_, _ = fmt.Fprint(d.Stderr, re.prompt)
+		return ExitRewake
 	}
 	_, _ = fmt.Fprintf(d.Stderr, "sigillum: %v\n", err)
 	var ue usageError

@@ -1,5 +1,5 @@
 {
-  "description": "sigillum: require visual proof or an explicit skip when a task changed files, and stop waiting on Telegram once the user answers in chat",
+  "description": "sigillum: require visual proof or an explicit skip when a task changed files, stop waiting on Telegram once the user answers in chat, and wake the open session with replies that come later",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,12 @@
             "type": "command",
             "command": "sigillum hook session-start --agent claude",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "sigillum hook rewake --agent claude",
+            "asyncRewake": true,
+            "timeout": 86400
           }
         ]
       }
@@ -30,6 +36,12 @@
             "type": "command",
             "command": "sigillum hook stop --agent claude",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "sigillum hook rewake --agent claude",
+            "asyncRewake": true,
+            "timeout": 86400
           }
         ]
       }

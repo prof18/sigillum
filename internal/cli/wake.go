@@ -19,6 +19,7 @@ import (
 	"github.com/prof18/sigillum/internal/lockfile"
 	"github.com/prof18/sigillum/internal/logfile"
 	"github.com/prof18/sigillum/internal/proof"
+	"github.com/prof18/sigillum/internal/session"
 )
 
 // WakePrompt is what a resumed agent is told; the %s are the proof id, its
@@ -60,21 +61,30 @@ func runWake(ctx context.Context, d Deps, proofID string) error {
 		return nil
 	}
 
+	// The open session's `sigillum hook rewake` takes the replies: resuming
+	// it from here would start a copy of it.
+	listening := func() bool {
+		free, err := lockfile.Try(session.RewakeLock(d.Paths, rec.Agent, rec.SessionID), func() error { return nil })
+		return err == nil && !free
+	}
 	var entries []inbox.Entry
 	err = lockfile.With(d.Paths.WakeLock(rec.ID), func() error {
+		if listening() {
+			logfile.Event(d.Paths.Log(), d.Now(), "wake-rewake", "proof", rec.ID, "agent", rec.Agent, "session", rec.SessionID)
+			return nil
+		}
 		var err error
-		entries, err = claimReplies(ctx, d, rec.ID, cfg.ApprovalWords())
+		entries, err = claimReplies(ctx, d, rec.ID, cfg.ApprovalWords(), listening)
 		return err
 	})
 	if err != nil || len(entries) == 0 {
 		return err
 	}
 
-	var feedback bytes.Buffer
-	if err := printReplies(&feedback, entries, cfg.ApprovalWords(), "APPROVED"); err != nil {
+	prompt, err := wakePrompt(rec, entries, cfg.ApprovalWords())
+	if err != nil {
 		return err
 	}
-	prompt := fmt.Sprintf(WakePrompt, rec.ID, rec.Summary, feedback.String())
 	argv := make([]string, len(command))
 	for i, a := range command {
 		argv[i] = strings.NewReplacer(config.WakeSession, rec.SessionID, config.WakePrompt, prompt).Replace(a)
@@ -85,7 +95,13 @@ func runWake(ctx context.Context, d Deps, proofID string) error {
 		argv[0] = lookPath(argv[0], rec.Path)
 	}
 	if rec.Agent == "claude" && filepath.Base(argv[0]) == "claude" {
-		freeBackgroundSession(ctx, d, env, rec.RepoRoot, argv[0], rec.SessionID)
+		if open := freeBackgroundSession(ctx, d, env, rec.RepoRoot, argv[0], rec.SessionID); open {
+			// Open in a chat with no rewake hook listening: the resume would
+			// start a copy, so the replies wait for the chat's next turn, whose
+			// rewake hook finds them unread.
+			logfile.Event(d.Paths.Log(), d.Now(), "wake-open-chat", "proof", rec.ID, "session", rec.SessionID)
+			return inbox.MarkUnread(entries)
+		}
 	}
 	logfile.Event(d.Paths.Log(), d.Now(), "wake", "proof", rec.ID, "agent", rec.Agent, "session", rec.SessionID, "replies", strconv.Itoa(len(entries)))
 	stdout, stderr, runErr := d.Runner.Run(ctx, env, rec.RepoRoot, argv[0], argv[1:]...)
@@ -102,9 +118,19 @@ func runWake(ctx context.Context, d Deps, proofID string) error {
 	return nil
 }
 
+// wakePrompt is the prompt that hands entries, replies to rec, to its agent.
+func wakePrompt(rec proof.Record, entries []inbox.Entry, words []string) (string, error) {
+	var feedback bytes.Buffer
+	if err := printReplies(&feedback, entries, words, "APPROVED"); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(WakePrompt, rec.ID, rec.Summary, feedback.String()), nil
+}
+
 // claimReplies waits until the proof's replies are quiet, then marks them read
-// and returns them, unless a `sigillum wait` holds them or they all approve.
-func claimReplies(ctx context.Context, d Deps, proofID string, words []string) ([]inbox.Entry, error) {
+// and returns them, unless a `sigillum wait` holds them, they all approve, or
+// yield (when not nil) reports that someone else takes them now.
+func claimReplies(ctx context.Context, d Deps, proofID string, words []string, yield func() bool) ([]inbox.Entry, error) {
 	unread, err := inbox.Unread(d.Paths, proofID)
 	if err != nil {
 		return nil, err
@@ -125,6 +151,9 @@ func claimReplies(ctx context.Context, d Deps, proofID string, words []string) (
 		entries, err := inbox.Unread(d.Paths, proofID)
 		if err != nil || len(entries) == 0 || allApprove(entries, words) {
 			return err
+		}
+		if yield != nil && yield() {
+			return nil
 		}
 		claimed = entries
 		return inbox.MarkRead(entries, d.Now())
@@ -216,33 +245,39 @@ type claudeSession struct {
 // freeBackgroundSession stops sessionID when it is a running Claude Code
 // background session that has finished its turn (its conversation is kept),
 // so the resume continues it instead of starting a copy. A session still
-// working gets time to finish its turn first. Anything else is left alone.
-func freeBackgroundSession(ctx context.Context, d Deps, env []string, dir, claude, sessionID string) {
+// working gets time to finish its turn first. It reports open when the session
+// is running in an interactive chat, which a resume cannot continue.
+func freeBackgroundSession(ctx context.Context, d Deps, env []string, dir, claude, sessionID string) (open bool) {
 	sleep := d.Sleep
 	if sleep == nil {
 		sleep = realSleep
 	}
 	for poll := 0; ; poll++ {
-		s, ok := runningBackgroundSession(ctx, d, env, dir, claude, sessionID)
+		s, ok := runningSession(ctx, d, env, dir, claude, sessionID)
 		if !ok {
-			return
+			return false
+		}
+		if s.Kind == "interactive" {
+			return true
 		}
 		if s.State != "working" {
 			if _, stderr, err := d.Runner.Run(ctx, env, dir, claude, "stop", s.ID); err != nil {
 				logfile.Event(d.Paths.Log(), d.Now(), "wake-stop-failed", "session", sessionID, "error", strings.TrimSpace(err.Error()+" "+string(stderr)))
-				return
+				return false
 			}
 			logfile.Event(d.Paths.Log(), d.Now(), "wake-stop", "session", sessionID, "id", s.ID)
-			return
+			return false
 		}
 		if poll >= busyPolls || sleep(ctx, busyPoll) != nil {
 			logfile.Event(d.Paths.Log(), d.Now(), "wake-busy", "session", sessionID)
-			return
+			return false
 		}
 	}
 }
 
-func runningBackgroundSession(ctx context.Context, d Deps, env []string, dir, claude, sessionID string) (claudeSession, bool) {
+// runningSession finds sessionID among the running Claude Code sessions: a
+// background session, or an interactive one still open in a chat.
+func runningSession(ctx context.Context, d Deps, env []string, dir, claude, sessionID string) (claudeSession, bool) {
 	out, _, err := d.Runner.Run(ctx, env, dir, claude, "agents", "--json", "--all")
 	if err != nil {
 		return claudeSession{}, false
@@ -252,7 +287,10 @@ func runningBackgroundSession(ctx context.Context, d Deps, env []string, dir, cl
 		return claudeSession{}, false
 	}
 	for _, s := range sessions {
-		if s.SessionID == sessionID && s.Kind == "background" && s.PID > 0 && s.ID != "" {
+		if s.SessionID != sessionID || s.PID <= 0 {
+			continue
+		}
+		if s.Kind == "interactive" || s.Kind == "background" && s.ID != "" {
 			return s, true
 		}
 	}

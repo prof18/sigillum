@@ -88,6 +88,18 @@ func LockSession(p paths.Paths, agent, id string, fn func() error) error {
 	return lockfile.With(strings.TrimSuffix(sessionPath(p, agent, id), ".json")+".lock", fn)
 }
 
+// RewakeLock is held by the session's `sigillum hook rewake` while it waits
+// for late replies, which tells `sigillum wake` the open session takes them.
+func RewakeLock(p paths.Paths, agent, id string) string {
+	return strings.TrimSuffix(sessionPath(p, agent, id), ".json") + ".rewake.lock"
+}
+
+// RewakeOwner names the session's newest `sigillum hook rewake`; an older one
+// that finds another name there stops.
+func RewakeOwner(p paths.Paths, agent, id string) string {
+	return strings.TrimSuffix(sessionPath(p, agent, id), ".json") + ".rewake.owner"
+}
+
 func repoPath(p paths.Paths, root string) string {
 	return filepath.Join(p.Repos(), RepoKey(root)+".json")
 }

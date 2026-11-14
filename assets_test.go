@@ -21,7 +21,7 @@ func TestSkillFrontmatterAndCommands(t *testing.T) {
 }
 
 func TestPiExtensionEmbedded(t *testing.T) {
-	for _, want := range []string{"agent_before_settle", `customType: "sigillum"`, PiBinPlaceholder} {
+	for _, want := range []string{"agent_before_settle", `customType: "sigillum"`, PiBinPlaceholder, `"rewake"`, "triggerTurn: true"} {
 		if !bytes.Contains(PiExtension, []byte(want)) {
 			t.Errorf("embedded Pi extension lacks %q", want)
 		}
@@ -32,25 +32,34 @@ func TestClaudeHooks(t *testing.T) {
 	var f struct {
 		Hooks map[string][]struct {
 			Hooks []struct {
-				Type    string `json:"type"`
-				Command string `json:"command"`
-				Timeout int    `json:"timeout"`
+				Type        string `json:"type"`
+				Command     string `json:"command"`
+				Timeout     int    `json:"timeout"`
+				AsyncRewake bool   `json:"asyncRewake"`
 			} `json:"hooks"`
 		} `json:"hooks"`
 	}
 	readJSON(t, "hooks/hooks.json", &f)
-	for event, want := range map[string]string{
-		"SessionStart":     "sigillum hook session-start --agent claude",
-		"Stop":             "sigillum hook stop --agent claude",
-		"UserPromptSubmit": "sigillum hook prompt --agent claude",
+	const rewake = "sigillum hook rewake --agent claude"
+	for event, want := range map[string][]string{
+		"SessionStart":     {"sigillum hook session-start --agent claude", rewake},
+		"Stop":             {"sigillum hook stop --agent claude", rewake},
+		"UserPromptSubmit": {"sigillum hook prompt --agent claude"},
 	} {
 		groups := f.Hooks[event]
-		if len(groups) != 1 || len(groups[0].Hooks) != 1 {
+		if len(groups) != 1 || len(groups[0].Hooks) != len(want) {
 			t.Fatalf("%s: %+v", event, groups)
 		}
-		h := groups[0].Hooks[0]
-		if h.Type != "command" || h.Command != want || h.Timeout != 15 {
-			t.Errorf("%s: %+v", event, h)
+		for i, h := range groups[0].Hooks {
+			// The rewake hook waits in the background for up to a day; the
+			// others answer within their 15 s.
+			async, timeout := h.Command == rewake, 15
+			if async {
+				timeout = 86400
+			}
+			if h.Type != "command" || h.Command != want[i] || h.Timeout != timeout || h.AsyncRewake != async {
+				t.Errorf("%s: %+v", event, h)
+			}
 		}
 	}
 }
