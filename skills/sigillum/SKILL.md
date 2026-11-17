@@ -41,13 +41,23 @@ The user reviews your work from their phone. When a task changes something a use
 - Use `sigillum capture desktop --bundle-id <bundle id>`. It needs an unlocked screen.
 - Only if it fails because the screen is locked: render the whole window offscreen at 2x scale (Compose `ImageComposeScene`, SwiftUI `ImageRenderer`), then send it with `--offscreen "<why the real app could not be captured>"`; the caption then says it is an offscreen render. Never combine `--offscreen` with `--external`.
 
-## 6. Send
+## 6. Review before sending
 
-- Run `sigillum send FILES --platforms <every affected platform, comma-separated> --summary "<what changed, one line>" --agent <claude|codex|pi> --session <id> --built-at <time the build finished>`.
+A capture is how you check your own work, not only how you show it. Look at it before the user does.
+
+- Run `sigillum review FILES` on everything you are about to send. Screenshots are listed as they are; recordings are cut into frames (about one a second). Open every image it prints and look at it yourself.
+- Check it against what the user asked for: the right screen, the requested change actually visible, the behaviour and data you expect, every step of the flow in a recording.
+- Check it for anything off in the UI: clipped, truncated or overlapping text; uneven or misplaced padding and margins; misaligned elements; wrong colours, contrast or theme; broken, stretched or missing images and icons; glitches, flicker or layout jumps between frames; content under the status bar, notch, navigation bar or keyboard; stale screens, error pages or spinners where content should be.
+- If anything is wrong or looks off, do not send. Fix the code, rebuild, capture again and review again. Repeat until the capture shows the change done right. Fix visual problems your change caused or exposed even when the task did not mention them; for an unrelated problem that was already there, mention it in `--summary` instead of fixing it.
+- `send` refuses a file `sigillum review` has not shown you, and a file captured again after its review.
+
+## 7. Send
+
+- Only after the review passed, run `sigillum send FILES --platforms <every affected platform, comma-separated> --summary "<what changed, one line>" --agent <claude|codex|pi> --session <id> --built-at <time the build finished>`.
 - `send` refuses when a platform in `--platforms` has no capture. It knows the platform of files from `sigillum capture` and `sigillum record`; label any other file as `<platform>=<file>` (for example `desktop=/path/shot.png` with `--external`).
 - Take `--agent` and `--session` from the hook message when you have one.
 
-## 7. Wait
+## 8. Wait
 
 - Always run `sigillum wait` right after sending; never finish without it.
 - In Claude Code, run `sigillum wait --background` as a background command with a timeout of 7200000 ms. In Codex and Pi, run `sigillum wait` in the foreground and give the shell tool a timeout of at least 31 minutes when you set one.
@@ -56,7 +66,7 @@ The user reviews your work from their phone. When a task changes something a use
 - `NO_FEEDBACK` or `NO_REPLY_CHANNEL`: finish normally. A reply that comes later resumes your session with it.
 - `RESOLVED_IN_CHAT`: the user wrote to you in the chat, so the wait stopped. Their chat message is the answer; act on it. If you answer the proof in chat without that hook (for example after asking the user there), run `sigillum wait --cancel`.
 
-## 8. Skip
+## 9. Skip
 
 - Run `sigillum skip "<reason>"` when the change is not visible, or when capture is impossible and fixing that is outside the task.
 - When the repository has no user interface at all (a CLI, a library, a server, infrastructure, a docs or notes repository), run `sigillum skip --no-ui "<reason>"` instead: sigillum then stops asking for proof in this repository. Do not use it for an app whose current change merely happens to be invisible.

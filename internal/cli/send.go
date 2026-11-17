@@ -60,6 +60,9 @@ func newSend(d Deps) *cobra.Command {
 				if err := requireCoverage(d.Paths, platforms, parsed); err != nil {
 					return err
 				}
+				if err := requireReview(d.Paths, files); err != nil {
+					return err
+				}
 			}
 			switch {
 			case offscreen != "":

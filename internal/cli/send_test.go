@@ -142,7 +142,7 @@ func TestSendSavesProofAndTopic(t *testing.T) {
 		return ""
 	}
 	out := d.Stdout.(interface{ String() string })
-	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "new picker", "--agent", "claude", "--session", "sess-1", "--built-at", "2026-10-26T10:14:00Z", "--platforms", "desktop", "--dir", repo})
+	code := Execute(d, []string{"send", reviewed(t, d, capturedPNG(t, d)), "--summary", "new picker", "--agent", "claude", "--session", "sess-1", "--built-at", "2026-10-26T10:14:00Z", "--platforms", "desktop", "--dir", repo})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -235,6 +235,15 @@ func TestConcurrentFirstSendsCreateOneTopic(t *testing.T) {
 }
 
 // capturedPNG writes a screenshot where `sigillum capture` would put it.
+// reviewed marks file as shown by `sigillum review`, which agent sends require.
+func reviewed(t *testing.T, d Deps, file string) string {
+	t.Helper()
+	if err := markReviewed(d.Paths, file); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 func capturedPNG(t *testing.T, d Deps) string {
 	t.Helper()
 	if err := os.MkdirAll(d.Paths.Captures(), 0o700); err != nil {
@@ -272,7 +281,7 @@ func TestAgentSendOffscreenIsLabelled(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"1"}}
 	d := sendDeps(t, hermesConfig, s)
-	code := Execute(d, []string{"send", pngFile(t), "--summary", "RTL layout", "--agent", "codex", "--offscreen", "screen is locked", "--platforms", "android", "--dir", repo})
+	code := Execute(d, []string{"send", reviewed(t, d, pngFile(t)), "--summary", "RTL layout", "--agent", "codex", "--offscreen", "screen is locked", "--platforms", "android", "--dir", repo})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -285,7 +294,7 @@ func TestAgentSendExternalIsLabelled(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"1"}}
 	d := sendDeps(t, hermesConfig, s)
-	code := Execute(d, []string{"send", pngFile(t), "--summary", "RTL layout", "--agent", "claude", "--external", "atc exec android screenshot", "--platforms", "android", "--dir", repo})
+	code := Execute(d, []string{"send", reviewed(t, d, pngFile(t)), "--summary", "RTL layout", "--agent", "claude", "--external", "atc exec android screenshot", "--platforms", "android", "--dir", repo})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
@@ -330,7 +339,7 @@ func TestAgentSendAcceptsCaptureOutPaths(t *testing.T) {
 	if err := markMade(d.Paths, "desktop", out); err != nil {
 		t.Fatal(err)
 	}
-	if code := Execute(d, []string{"send", out, "--summary", "x", "--agent", "pi", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
+	if code := Execute(d, []string{"send", reviewed(t, d, out), "--summary", "x", "--agent", "pi", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 }
@@ -345,7 +354,7 @@ func TestAgentSendWithRelativeStateDir(t *testing.T) {
 	t.Chdir(filepath.Dir(d.Paths.State))
 	d.Paths.State = filepath.Base(d.Paths.State)
 	shot := capturedPNG(t, d)
-	if code := Execute(d, []string{"send", shot, "--summary", "x", "--agent", "pi", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
+	if code := Execute(d, []string{"send", reviewed(t, d, shot), "--summary", "x", "--agent", "pi", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 }
@@ -355,7 +364,7 @@ func TestSendProjectOverridesTheRepositoryProject(t *testing.T) {
 	s := &fakeSender{ids: []string{"987"}}
 	d := sendDeps(t, hermesConfig, s)
 	out := d.Stdout.(interface{ String() string })
-	code := Execute(d, []string{"send", capturedPNG(t, d), "--summary", "article check", "--agent", "claude",
+	code := Execute(d, []string{"send", reviewed(t, d, capturedPNG(t, d)), "--summary", "article check", "--agent", "claude",
 		"--session", "sess-2", "--platforms", "desktop", "--dir", repo, "--project", "article-checks"})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
@@ -407,7 +416,9 @@ func TestAgentSendMustShowEveryDeclaredPlatform(t *testing.T) {
 	}
 
 	// An external desktop capture is labelled with its platform.
-	ext := pngFile(t)
+	ext := reviewed(t, d, pngFile(t))
+	reviewed(t, d, ios)
+	reviewed(t, d, android)
 	code = Execute(d, []string{"send", ios, android, "desktop=" + ext, "--summary", "x", "--agent", "claude",
 		"--platforms", "ios,android,desktop", "--external", "screencapture", "--dir", repo})
 	if code != ExitOK {
@@ -462,7 +473,7 @@ func TestAgentSendOutPathKeepsItsPlatform(t *testing.T) {
 		t.Fatal(err)
 	}
 	ios := capturedOn(t, d, "ios", "aaaaaa")
-	code := Execute(d, []string{"send", ios, out, "--summary", "x", "--agent", "pi", "--platforms", "ios,android", "--dir", repo})
+	code := Execute(d, []string{"send", reviewed(t, d, ios), reviewed(t, d, out), "--summary", "x", "--agent", "pi", "--platforms", "ios,android", "--dir", repo})
 	if code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
