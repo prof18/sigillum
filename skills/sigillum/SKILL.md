@@ -14,19 +14,19 @@ The user reviews your work from their phone. When a task changes something a use
 
 ## 2. Visible or not
 
-- Visible: anything a user would notice in the running app — screens, layout, copy, flows, animation, and data or API changes that change what is shown.
-- Not visible: refactors, tests, docs, tooling, build config, backend work with no UI effect.
+- A change is visible when a user would notice it in the running app: screens, layout, copy, flows, animation, and data or API changes that change what the app shows.
+- A change is not visible when it touches only refactors, tests, docs, tooling, build config, or backend work with no effect on the UI.
 - When unsure, treat it as visible.
 
 ## 3. Capture
 
 - Build fresh from the current tree first.
-- Run the real app. Never render a single component or view from code, and never send your own screenshots: `sigillum send` only accepts files made by `sigillum capture` or `sigillum record`, with two exceptions: a real capture of the whole running app taken by another tool (for example `atc exec android screenshot`, `adb exec-out screencap`, `xcrun simctl io booted screenshot`), sent with `--external "<tool>"` so the caption says which tool took it, and the desktop rule below.
-- Choose the device yourself (use `atc` if the project uses it).
+- Run the real app. Never render a single component or view from code, and never send your own screenshots: `sigillum send` only accepts files made by `sigillum capture` or `sigillum record`, with two exceptions: a real capture of the whole running app taken by another tool (for example `adb exec-out screencap`, `xcrun simctl io booted screenshot`), sent with `--external "<tool>"` so the caption says which tool took it, and the desktop rule below.
+- Choose the device yourself. If the project or its agent instructions name a tool for booting or leasing devices, use it.
 - Run `sigillum capture suggest` to reuse what worked last time.
 - When capturing, pass `--launch "<build and run command>"` and `--app-id <bundle id or package>`, so the next session can reuse them.
-- Static change: take a screenshot with `sigillum capture ios|android|web|desktop …`.
-- Flow or animation: `sigillum record start <platform> …`, drive the flow, then `sigillum record stop <platform>`. There is no length limit, but uploads must stay under 50 MB.
+- For a static change, run `sigillum capture <platform> …` to take a screenshot. The platform is ios, android, web or desktop.
+- For a flow or an animation, run `sigillum record start <platform> …`, drive the flow, then run `sigillum record stop <platform>`. There is no length limit, but uploads must stay under 50 MB.
 - Capture the whole screen, window or page.
 - Every platform the change affects needs its own capture. A change on several platforms (shared code, or edits for Android, iOS, desktop, web or anything else the project runs on) needs one capture per platform, all in the same send: proof from one platform does not stand in for the others. If one platform cannot be captured, say which and why in `--summary`.
 - Keep capture files out of the repository: use the default output paths. A capture saved inside the repository changes the working tree and triggers the hook again.
@@ -49,7 +49,7 @@ A capture is how you check your own work, not only how you show it. Look at it b
 - Check it against what the user asked for: the right screen, the requested change actually visible, the behaviour and data you expect, every step of the flow in a recording.
 - Check it for anything off in the UI: clipped, truncated or overlapping text; uneven or misplaced padding and margins; misaligned elements; wrong colours, contrast or theme; broken, stretched or missing images and icons; glitches, flicker or layout jumps between frames; content under the status bar, notch, navigation bar or keyboard; stale screens, error pages or spinners where content should be.
 - If anything is wrong or looks off, do not send. Fix the code, rebuild, capture again and review again. Repeat until the capture shows the change done right. Fix visual problems your change caused or exposed even when the task did not mention them; for an unrelated problem that was already there, mention it in `--summary` instead of fixing it.
-- `send` refuses a file `sigillum review` has not shown you, and a file captured again after its review.
+- The send command refuses a file that `sigillum review` has not shown you. It also refuses a file you captured again after its review.
 
 ## 7. Send
 
@@ -59,7 +59,7 @@ A capture is how you check your own work, not only how you show it. Look at it b
 
 ## 8. Wait
 
-- Always run `sigillum wait` right after sending; never finish without it.
+- Run `sigillum wait` right after every send. Do not finish the task before the wait returns.
 - In Claude Code, run `sigillum wait --background` as a background command with a timeout of 7200000 ms. In Codex and Pi, run `sigillum wait` in the foreground and give the shell tool a timeout of at least 31 minutes when you set one.
 - `APPROVED`: done.
 - `FEEDBACK`: apply it as the user's next instruction (open the listed media files to see annotations), then send new proof.

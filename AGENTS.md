@@ -6,8 +6,8 @@ sigillum is a macOS Go CLI with a Swift desktop capture helper. It makes coding 
 
 ## Gate
 
-- `script/check.sh` is the gate: build, `go test -race`, golangci-lint, the Hermes plugin's Python tests, the helper's Swift tests and gitleaks.
-- Run it before every commit. Never commit on red.
+- The gate is `script/check.sh`. It builds the module, runs the Go tests with `go test -race` and runs golangci-lint. It also runs the Python tests of the Hermes plugin and the Swift tests of the helper, and it scans for secrets with gitleaks.
+- Run the gate before every commit. Do not commit while it fails.
 
 ## Public repository
 
@@ -16,12 +16,19 @@ sigillum is a macOS Go CLI with a Swift desktop capture helper. It makes coding 
 
 ## No real machine in tests
 
-- Every Go test sets `HOME` to `t.TempDir()` through `paths.New`, runs commands through a fake `execx.Runner`, and talks HTTP only to `httptest.Server`.
-- The only real binaries tests may run are `git` (in temp repos), `/bin/sh`, the test binary itself, `/usr/bin/plutil`, the `go` toolchain to build this module's own binary into a temp dir, Chrome in the single web capture test, and `ffmpeg`/`ffprobe` in the single concat-encoding test (each skipped when absent).
+- Every Go test must set `HOME` to `t.TempDir()` through `paths.New`. It must run commands through a fake `execx.Runner` and send HTTP requests only to an `httptest.Server`.
+- Tests can run only these real binaries:
+  - `git`, in temporary repositories.
+  - `/bin/sh`.
+  - The test binary itself.
+  - `/usr/bin/plutil`.
+  - The `go` toolchain. Tests use it to build this module's own binary into a temporary directory.
+  - Chrome, in the single web capture test, which skips when Chrome is absent.
+  - `ffmpeg` and `ffprobe`, in the single concat-encoding test, which skips when they are absent.
 
 ## Replies
 
-- Replies live in `STATE_DIR/inbox/<proof-id>/<received-at-nanos>.json` (format in the plan's 00-conventions §3, mirrored by `inbox.Entry`). Writers (the Hermes plugin, the telegram listener) store raw content only, write `.tmp` and rename; readers classify approval vs feedback with `inbox.Classify`.
+- Replies live in `STATE_DIR/inbox/<proof-id>/<received-at-nanos>.json` (the format is `inbox.Entry`). Writers (the Hermes plugin, the telegram listener) store raw content only, write `.tmp` and rename; readers classify approval vs feedback with `inbox.Classify`.
 - After storing a reply, writers start `sigillum wake <proof-id>` detached. It waits until the replies are quiet and, when no `sigillum wait` holds `STATE_DIR/waits/<proof-id>.lock`, resumes the agent session that sent the proof with them.
 
 ## Package map
