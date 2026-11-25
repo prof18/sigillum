@@ -83,6 +83,13 @@ func runHook(ctx context.Context, d Deps, event, agent, sessionID, cwd string) (
 	default:
 		return "", fmt.Errorf("unknown agent %q", agent)
 	}
+	// Scheduled tasks run unattended: no one is there to read a proof.
+	if task, ok := unattendedSession(); ok {
+		if event == "session-start" {
+			logfile.Event(d.Paths.Log(), d.Now(), "hook-unattended", "event", event, "agent", agent, "task", task)
+		}
+		return "", nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, hookDeadline)
 	defer cancel()
 

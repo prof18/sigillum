@@ -86,6 +86,12 @@ func runRewake(ctx context.Context, d Deps, agent, sessionID string) (string, er
 	default:
 		return "", fmt.Errorf("unsupported agent %q", agent)
 	}
+	// Nothing can reply to an unattended run, so there is nothing to listen
+	// for; holding the session's rewake lock for its whole life is waste.
+	if task, ok := unattendedSession(); ok {
+		logfile.Event(d.Paths.Log(), d.Now(), "rewake-unattended", "agent", agent, "task", task)
+		return "", nil
+	}
 	payload, err := hook.Parse(hookStdin(d.Stdin))
 	if err != nil {
 		return "", fmt.Errorf("hook input: %w", err)
