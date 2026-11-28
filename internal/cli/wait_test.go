@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,6 +159,40 @@ func TestWaitExecBackend(t *testing.T) {
 	d, _, repo := waitDeps(t, "backend = \"exec\"\n[exec]\ncommand = [\"/bin/true\"]\n")
 	if out, code := runOut(t, d, "wait", "--dir", repo); code != ExitOK || out != "NO_REPLY_CHANNEL\n" {
 		t.Fatalf("exit=%d out=%q", code, out)
+	}
+}
+
+func saveLocalProof(t *testing.T, d Deps, repo string, sentAt time.Time) {
+	t.Helper()
+	if err := proof.Save(d.Paths, proof.Record{ID: "20261026T101500Z-a1b2c3", Project: "myapp", RepoRoot: repo, Summary: "new picker", ChatID: "111111111", SentAt: sentAt, Backend: "local", Files: []string{"/x/a.png"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWaitLocalProof(t *testing.T) {
+	d, clock, repo := waitDeps(t, hermesConfig)
+	saveLocalProof(t, d, repo, clock.now)
+	out, code := runOut(t, d, "wait", "--dir", repo)
+	if code != ExitOK {
+		t.Fatalf("exit = %d", code)
+	}
+	if !strings.HasPrefix(out, "SHOW_IN_CHAT\nnew picker\n") || !strings.Contains(out, "\nfile: /x/a.png\n") || !strings.HasSuffix(out, showInChatHint+"\n") {
+		t.Fatalf("out = %q", out)
+	}
+	if len(clock.slept) != 0 {
+		t.Fatalf("slept = %v", clock.slept)
+	}
+}
+
+func TestWaitLocalProofIgnoresWaitSettings(t *testing.T) {
+	d, clock, repo := waitDeps(t, "wait_timeout = \"soon\"\n"+hermesConfig)
+	saveLocalProof(t, d, repo, clock.now)
+	out, code := runOut(t, d, "wait", "--dir", repo)
+	if code != ExitOK || !strings.HasPrefix(out, "SHOW_IN_CHAT") {
+		t.Fatalf("exit = %d, out = %q", code, out)
+	}
+	if _, err := os.Stat(d.Paths.WaitLock("20261026T101500Z-a1b2c3")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("wait lock stat = %v, want not exist", err)
 	}
 }
 

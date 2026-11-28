@@ -45,7 +45,7 @@ internal/project/    repo root, name, branch, sha, dirty; Telegram topic names
 internal/media/      file checks against Telegram limits, mov conversion
 internal/caption/    the four-line proof caption
 internal/proof/      proof ids and records
-internal/transport/  Sender: Bot API (hermes and telegram backends) and exec
+internal/transport/  Sender: Bot API (hermes and telegram backends), exec and local
 internal/capture/    screenshots and recordings: ios, android, web, desktop (helper app), detached recorder
 helper/              SwiftPM package for SigillumCapture.app (ScreenCaptureKit)
 internal/memory/     per-repo memory of the captures that worked

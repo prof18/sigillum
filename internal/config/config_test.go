@@ -30,7 +30,7 @@ func TestMissingFileGivesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Backend != "hermes" {
+	if cfg.Backend != BackendLocal {
 		t.Errorf("Backend = %q", cfg.Backend)
 	}
 	if cfg.Exists {
@@ -49,6 +49,38 @@ func TestMissingFileGivesDefaults(t *testing.T) {
 	words := cfg.ApprovalWords()
 	if len(words) != len(DefaultApprovalWords) || words[0] != "placet" {
 		t.Errorf("ApprovalWords = %v", words)
+	}
+}
+
+func TestLocalBackendValidatesWithoutTelegram(t *testing.T) {
+	cfg, err := Load(pathsWith(t, "backend = \"local\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() = %v", err)
+	}
+}
+
+func TestFileWithoutBackendDefaultsToLocal(t *testing.T) {
+	cfg, err := Load(pathsWith(t, "wait_timeout = \"5m\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Exists || cfg.Backend != BackendLocal {
+		t.Errorf("Exists = %v, Backend = %q", cfg.Exists, cfg.Backend)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() = %v", err)
+	}
+}
+
+func TestHasReplyChannel(t *testing.T) {
+	want := map[string]bool{BackendHermes: true, BackendTelegram: true, BackendExec: false, BackendLocal: false}
+	for backend, ok := range want {
+		if got := (Config{Backend: backend}).HasReplyChannel(); got != ok {
+			t.Errorf("HasReplyChannel(%q) = %v, want %v", backend, got, ok)
+		}
 	}
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "sigillum",
-  "description": "Send screenshots or short recordings of user-visible changes to a Telegram topic and route the replies back to the agent.",
+  "description": "Make coding agents show screenshots or short recordings of user-visible changes, in the chat or in a Telegram topic, and route the replies back to the agent.",
   "version": "0.2.0",
   "author": {
     "name": "Marco Gomiero"

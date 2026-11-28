@@ -202,14 +202,55 @@ func TestSendPartial(t *testing.T) {
 	}
 }
 
-func TestSendMissingConfig(t *testing.T) {
+func TestSendLocalWithoutConfig(t *testing.T) {
 	repo := gitInit(t)
 	d := sendDeps(t, "", &fakeSender{})
-	if code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--dir", repo}); code != ExitErr {
-		t.Fatalf("exit = %d", code)
+	d.NewSender = nil
+	if code := Execute(d, []string{"send", pngFile(t), "--summary", "new picker", "--dir", repo}); code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %s", code, d.Stderr.(interface{ String() string }).String())
 	}
-	if !strings.Contains(d.Stderr.(interface{ String() string }).String(), d.Paths.Config) {
-		t.Fatal("error does not name the config path")
+	out := d.Stdout.(interface{ String() string }).String()
+	if !strings.HasPrefix(out, "kept ") || !strings.Contains(out, "\n"+ShowInChat+"\nnew picker\n") {
+		t.Fatalf("stdout = %q", out)
+	}
+	found := false
+	for _, line := range strings.Split(out, "\n") {
+		path, ok := strings.CutPrefix(line, "file: ")
+		if ok && filepath.IsAbs(path) && strings.HasSuffix(path, ".png") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no absolute file: line in %q", out)
+	}
+	recs, err := proof.List(d.Paths)
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("List = %v, %v", recs, err)
+	}
+	if recs[0].Backend != config.BackendLocal || recs[0].ThreadID != "" || len(recs[0].MessageIDs) != 0 {
+		t.Fatalf("record = %+v", recs[0])
+	}
+	if _, err := os.Stat(d.Paths.Config); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("config stat = %v, want not exist", err)
+	}
+}
+
+func TestSendMakesRelativePathsAbsolute(t *testing.T) {
+	repo := gitInit(t)
+	d := sendDeps(t, "", &fakeSender{})
+	d.NewSender = nil
+	png := pngFile(t)
+	t.Chdir(filepath.Dir(png))
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := Execute(d, []string{"send", filepath.Base(png), "--summary", "new picker", "--dir", repo}); code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %s", code, d.Stderr.(interface{ String() string }).String())
+	}
+	out := d.Stdout.(interface{ String() string }).String()
+	if want := "\nfile: " + wd + "/" + filepath.Base(png) + "\n"; !strings.Contains(out, want) {
+		t.Fatalf("stdout = %q, want %q", out, want)
 	}
 }
 

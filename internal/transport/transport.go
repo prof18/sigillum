@@ -54,6 +54,8 @@ func New(cfg config.Config, project string, d Deps) (Sender, error) {
 		d.HTTP = http.DefaultClient
 	}
 	switch cfg.Backend {
+	case config.BackendLocal:
+		return &Local{Open: cfg.Local.Open, Runner: d.Runner}, nil
 	case config.BackendHermes:
 		var token string
 		var err error

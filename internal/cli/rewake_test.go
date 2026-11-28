@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -51,6 +52,22 @@ func rewake(t *testing.T, d Deps, stdin string, args ...string) int {
 	d.Stdin = strings.NewReader(stdin)
 	d.Stdout = &bytes.Buffer{}
 	return Execute(d, append([]string{"hook", "rewake"}, args...))
+}
+
+func TestRewakeDoesNothingOnTheLocalBackend(t *testing.T) {
+	d, clock, _, _ := rewakeDeps(t)
+	if err := os.WriteFile(d.Paths.Config, []byte("backend = \"local\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := rewake(t, d, claudeInput("/repo"), "--agent", "claude"); code != ExitOK {
+		t.Fatalf("exit = %d", code)
+	}
+	if len(clock.slept) != 0 {
+		t.Fatalf("slept = %v", clock.slept)
+	}
+	if _, err := os.Stat(session.RewakeOwner(d.Paths, "claude", "sess-claude-1")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("owner stat = %v, want not exist", err)
+	}
 }
 
 func TestRewakeWakesTheSessionWithALateReply(t *testing.T) {

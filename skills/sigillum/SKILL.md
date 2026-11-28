@@ -1,11 +1,11 @@
 ---
 name: sigillum
-description: Send visual proof of user-visible changes to the user's phone and read their feedback. Use when finishing a task that changed files, when a sigillum hook asks for proof, and at the start of work in a repository to read pending feedback.
+description: Show the user visual proof of user-visible changes, in the chat or on their phone, and read their feedback. Use when finishing a task that changed files, when a sigillum hook asks for proof, and at the start of work in a repository to read pending feedback.
 ---
 
 # sigillum
 
-The user reviews your work from their phone. When a task changes something a user of the app can see, show them the real running app: a screenshot or a short recording goes to the project's Telegram topic, and their reply comes back to you.
+When a task changes something a user of the app can see, show the user the real running app: a screenshot or a short recording. Depending on the setup, the proof goes to the project's Telegram topic and their reply comes back to you, or you show it in this chat and their next message is the answer.
 
 ## 1. Start of work
 
@@ -54,17 +54,19 @@ A capture is how you check your own work, not only how you show it. Look at it b
 ## 7. Send
 
 - Only after the review passed, run `sigillum send FILES --platforms <every affected platform, comma-separated> --summary "<what changed, one line>" --agent <claude|codex|pi> --session <id> --built-at <time the build finished>`.
+- If `send` prints `SHOW_IN_CHAT`, the proof stays on this Mac: skip the wait and do what section 8 says for `SHOW_IN_CHAT`.
 - `send` refuses when a platform in `--platforms` has no capture. It knows the platform of files from `sigillum capture` and `sigillum record`; label any other file as `<platform>=<file>` (for example `desktop=/path/shot.png` with `--external`).
 - Take `--agent` and `--session` from the hook message when you have one.
 
 ## 8. Wait
 
-- Run `sigillum wait` right after every send. Do not finish the task before the wait returns.
+- Run `sigillum wait` right after every send that did not print `SHOW_IN_CHAT`. Do not finish the task before the wait returns.
 - In Claude Code, run `sigillum wait --background` as a background command with a timeout of 7200000 ms. In Codex and Pi, run `sigillum wait` in the foreground and give the shell tool a timeout of at least 31 minutes when you set one.
 - `APPROVED`: done.
 - `FEEDBACK`: apply it as the user's next instruction (open the listed media files to see annotations), then send new proof.
 - `NO_FEEDBACK` or `NO_REPLY_CHANNEL`: finish normally. A reply that comes later resumes your session with it.
 - `RESOLVED_IN_CHAT`: the user wrote to you in the chat, so the wait stopped. Their chat message is the answer; act on it. If you answer the proof in chat without that hook (for example after asking the user there), run `sigillum wait --cancel`.
+- `SHOW_IN_CHAT`: end your turn with a short recap: what changed (the summary), the project, branch and platforms from the caption, and every `file:` path in full, as a clickable link where the chat supports links. Ask the user to approve it or say what to change. Their next message is the answer: an approval means done, anything else is feedback to apply before sending new proof.
 
 ## 9. Skip
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/hook"
 	"github.com/prof18/sigillum/internal/proof"
 	"github.com/prof18/sigillum/internal/session"
@@ -367,6 +368,43 @@ func TestStopAsksOnceForTheSkippedWait(t *testing.T) {
 	}
 	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
 		t.Fatal("asked for the wait twice")
+	}
+}
+
+func TestStopDoesNotAskForTheWaitOnTheLocalBackend(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, "")
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "screen.txt", "v2")
+	if code := Execute(d, []string{"send", reviewed(t, d, capturedPNG(t, d)), "--summary", "x", "--agent", "claude", "--session", "s1", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
+		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
+		t.Fatal("blocked after a local send")
+	}
+}
+
+func TestStopDoesNotAskForTheWaitOfALocalProof(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, hermesConfig)
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "screen.txt", "v2")
+	if code := Execute(d, []string{"send", reviewed(t, d, capturedPNG(t, d)), "--summary", "x", "--agent", "claude", "--session", "s1", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
+		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
+	}
+	recs, err := proof.List(d.Paths)
+	if err != nil || len(recs) == 0 {
+		t.Fatalf("List = %v, %v", recs, err)
+	}
+	rec := recs[0]
+	rec.Backend = config.BackendLocal
+	if err := proof.Save(d.Paths, rec); err != nil {
+		t.Fatal(err)
+	}
+	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
+		t.Fatal("asked for the wait of a local proof")
 	}
 }
 

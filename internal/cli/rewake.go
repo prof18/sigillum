@@ -106,7 +106,7 @@ func runRewake(ctx context.Context, d Deps, agent, sessionID string) (string, er
 	if err != nil {
 		return "", err
 	}
-	if cfg.Wake.Disabled || cfg.Backend == config.BackendExec {
+	if cfg.Wake.Disabled || !cfg.HasReplyChannel() {
 		return "", nil
 	}
 

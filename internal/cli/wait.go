@@ -35,7 +35,7 @@ func newWait(d Deps) *cobra.Command {
 	var background, cancel bool
 	cmd := &cobra.Command{
 		Use:   "wait [PROOF_ID]",
-		Short: "Wait for the user's reply to a proof and print APPROVED, FEEDBACK, NO_FEEDBACK or RESOLVED_IN_CHAT",
+		Short: "Wait for the user's reply to a proof and print APPROVED, FEEDBACK, NO_FEEDBACK, RESOLVED_IN_CHAT or SHOW_IN_CHAT",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(d.Paths)
@@ -60,6 +60,13 @@ func newWait(d Deps) *cobra.Command {
 				_, err := fmt.Fprintln(d.Stdout, "NO_REPLY_CHANNEL")
 				return err
 			}
+			rec, err := targetProof(cmd.Context(), d, args, dir)
+			if err != nil {
+				return err
+			}
+			if rec.Backend == config.BackendLocal {
+				return printShowInChat(d.Stdout, rec)
+			}
 			switch {
 			case cmd.Flags().Changed("timeout"):
 				if timeout <= 0 {
@@ -73,10 +80,6 @@ func newWait(d Deps) *cobra.Command {
 				if timeout, err = cfg.WaitTimeout(); err != nil {
 					return err
 				}
-			}
-			rec, err := targetProof(cmd.Context(), d, args, dir)
-			if err != nil {
-				return err
 			}
 			// The lock tells the stop hook a wait was started, and tells
 			// `sigillum wake` someone is listening for these replies.

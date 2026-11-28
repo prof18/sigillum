@@ -1,20 +1,25 @@
 # sigillum
 
-sigillum makes coding agents (Claude Code, Codex and Pi) send visual proof of what they built. When a task changes something a user can see, the agent captures the real running app and sends a screenshot or a short mp4 to a Telegram topic for that project.
+sigillum makes coding agents (Claude Code, Codex and Pi) show visual proof of what they built. When a task changes something a user can see, the agent captures the real running app as a screenshot or a short mp4, checks the capture itself, and shows it to you. By default it shows the proof in its chat. If you want to review from your phone, it sends the proof to a Telegram topic for each project instead.
 
-You approve with a word or a 👍 reaction, or you reply with feedback: text, an annotated photo or a voice note. sigillum routes the reply back to the agent session that sent the proof.
+In the chat, your next message is the answer. On Telegram, you approve with a word or a 👍 reaction, or you reply with feedback: text, an annotated photo or a voice note. sigillum routes the reply back to the agent session that sent the proof.
 
 sigillum is in early development, and it runs only on macOS.
 
 ## Quick start
 
+In the chat, with no config file needed:
+
 1. Install sigillum and `ffmpeg` (see [Install](#install)).
-2. Create a Telegram bot and find your chat id and user id (see [Set up Telegram](#set-up-telegram)).
-3. Copy [`config.example.toml`](config.example.toml) to `~/.config/sigillum/config.toml` and fill in your ids (see [Configuration](#configuration)).
-4. Connect each agent you use with its install command: `sigillum install claude`, `sigillum install codex` or `sigillum install pi`.
-5. If you use the telegram backend, run `sigillum install listener`. If you use the hermes backend, run `sigillum install hermes`.
-6. If you build macOS apps, grant the capture helper the Screen Recording permission (see [Desktop capture](#desktop-capture)).
-7. Send a test proof (see [Try it](#try-it)).
+2. Connect each agent you use with its install command: `sigillum install claude`, `sigillum install codex` or `sigillum install pi`.
+3. If you build macOS apps, grant the capture helper the Screen Recording permission (see [Desktop capture](#desktop-capture)).
+4. Send a test proof (see [Try it](#try-it)).
+
+On your phone, do the steps above first, then:
+
+1. Create a Telegram bot and find your chat id and user id (see [Set up Telegram](#set-up-telegram)).
+2. Copy [`config.example.toml`](config.example.toml) to `~/.config/sigillum/config.toml`, set `backend = "hermes"` or `backend = "telegram"` in the copy, then fill in your ids (see [Configuration](#configuration)). The example says `backend = "local"`, and a copy that keeps that line stays in the chat.
+3. If you use the hermes backend, run `sigillum install hermes` and restart the Hermes gateway (see [hermes backend](#hermes-backend)). If you use the telegram backend, run `sigillum install listener`, then run the `launchctl bootstrap` line it prints (see [telegram backend](#telegram-backend)).
 
 From then on, the agent hooks ask for proof whenever an agent finishes a task that changed files.
 
@@ -43,6 +48,8 @@ script/build-helper.sh
 
 The build script writes `helper/build/SigillumCapture.app`. Move the app to `/Applications`, or set `helper_app` in the config to its path, so sigillum finds it from any directory.
 
+After you upgrade sigillum, refresh what each agent loaded: run `claude plugin update sigillum`, or rerun `sigillum install codex` or `sigillum install pi`, then start a new agent session. The agents keep their copy of the skill until then.
+
 ## Set up Telegram
 
 sigillum talks to Telegram through a bot. Each repository gets its own topic, and worktrees share the topic of their main repository.
@@ -67,20 +74,30 @@ sigillum reads `~/.config/sigillum/config.toml`, or the file that `$SIGILLUM_CON
 
 sigillum keeps its state in `~/.local/state/sigillum`, or in `$SIGILLUM_STATE_DIR`. The state holds proof records, replies, captures and logs. sigillum writes the ids of the topics it creates to the `[topics]` table of the config file.
 
-Set `allowed_user_ids` to your Telegram user id. sigillum ignores replies and reactions from anyone else. Then choose a backend.
+Choose a backend. With the hermes and telegram backends, set `allowed_user_ids` to your Telegram user id. sigillum ignores replies and reactions from anyone else.
 
-### hermes backend (default)
+### local backend (default)
+
+With this backend, proof stays on the Mac. `sigillum send` and `sigillum wait` print `SHOW_IN_CHAT` with the caption and the file paths, and the agent recaps the proof in its chat. Your next message is the answer. To also open each file in its default app when it is sent, set `open = true` under the `[local]` table:
+
+```toml
+[local]
+open = true
+```
+
+### hermes backend
 
 Use this backend if you already run a [Hermes](https://github.com/NousResearch/hermes-agent) gateway with a Telegram bot. sigillum sends through the Bot API with that bot's token and reads replies through a Hermes plugin.
 
-1. Store the bot token in the macOS Keychain. The command prompts for the token:
+1. Set `backend = "hermes"` in the config.
+2. Store the bot token in the macOS Keychain. The command prompts for the token:
 
    ```sh
    security add-generic-password -s sigillum-hermes-bot -a sigillum -w
    ```
 
-2. Set `hermes.chat_id` to your chat with the bot and `hermes.token_keychain = "sigillum-hermes-bot"`.
-3. Run `sigillum install hermes` and restart the Hermes gateway.
+3. Set `hermes.chat_id` to your chat with the bot and `hermes.token_keychain = "sigillum-hermes-bot"`.
+4. Run `sigillum install hermes` and restart the Hermes gateway.
 
 The `sigillum-inbox` plugin takes every reply in a proof topic, so Hermes never answers there. Messages outside proof topics reach Hermes as before. Reactions count only in a private chat whose id is in `allowed_user_ids`.
 
@@ -88,9 +105,10 @@ The `sigillum-inbox` plugin takes every reply in a proof topic, so Hermes never 
 
 Use this backend with a bot that only sigillum uses. Two clients cannot poll one bot, so the bot must not belong to Hermes or another tool.
 
-1. Put the token in one of these places: the `$SIGILLUM_TELEGRAM_TOKEN` variable, a Keychain item named by `telegram.token_keychain`, or a mode-600 file named by `telegram.token_file`.
-2. Set `telegram.chat_id`.
-3. Run `sigillum install listener`, then run the `launchctl bootstrap` line it prints. The LaunchAgent keeps `sigillum listen` running.
+1. Set `backend = "telegram"` in the config.
+2. Put the token in one of these places: the `$SIGILLUM_TELEGRAM_TOKEN` variable, a Keychain item named by `telegram.token_keychain`, or a mode-600 file named by `telegram.token_file`.
+3. Set `telegram.chat_id`.
+4. Run `sigillum install listener`, then run the `launchctl bootstrap` line it prints. The LaunchAgent keeps `sigillum listen` running.
 
 launchd does not see your shell's environment. The listener therefore needs the token in the Keychain or in a token file. Set `stt_command` to a speech-to-text command if you want transcripts of your voice notes.
 
@@ -110,7 +128,7 @@ Each agent gets the `sigillum` skill, which tells it when proof is needed and ho
 
 ## Try it
 
-Run these commands inside any git repository. They capture a web page, send it to that repository's topic and wait for your reply:
+Run these commands inside any git repository. They capture a web page, send it as proof for that repository and wait for your reply:
 
 ```sh
 shot=$(sigillum capture web --url https://example.com)
@@ -118,7 +136,7 @@ sigillum send "$shot" --summary "sigillum test"
 sigillum wait
 ```
 
-The photo arrives in a new topic named after the repository. Reply `ok` in the topic, and `sigillum wait` prints `APPROVED`.
+With the local backend, `sigillum send` prints `SHOW_IN_CHAT` with the path of the capture, and `sigillum wait` prints the same block at once. With the hermes and telegram backends, the photo arrives in a new topic named after the repository. Reply `ok` in the topic, and `sigillum wait` prints `APPROVED`.
 
 ## How it works
 
@@ -129,6 +147,7 @@ agent finishes a task
             └─ sigillum capture / record  (iOS simulator, Android device, web page, macOS window)
                  └─ sigillum review  → agent checks the capture against the task and for UI glitches; wrong? fix, rebuild, recapture
                  └─ sigillum send  → Telegram topic "<project>" (one topic per repository; worktrees share their main repository's topic)
+                      └─ local backend: the agent recaps the proof in its chat; your next message is the answer
                       └─ you reply: "ok", 👍, an annotated photo, a voice note
                            └─ Hermes plugin or sigillum listen → inbox (~/.local/state/sigillum/inbox)
                                 └─ sigillum wait → APPROVED | FEEDBACK … | NO_FEEDBACK
@@ -141,7 +160,9 @@ In a repository with no user interface (a CLI, a library or a server), the agent
 
 ### Waiting for your reply
 
-After the agent sends proof, it runs `sigillum wait`. If it skips the wait, the stop hook asks for it once. Claude Code runs the wait as a background command with `--background`, for up to `background_wait_timeout` (at most 115 minutes). Codex and Pi wait in the foreground for `wait_timeout`.
+With the hermes and telegram backends, after the agent sends proof, it runs `sigillum wait`. If it skips the wait, the stop hook asks for it once. Claude Code runs the wait as a background command with `--background`, for up to `background_wait_timeout` (at most 115 minutes). Codex and Pi wait in the foreground for `wait_timeout`.
+
+With the local backend, `send` prints `SHOW_IN_CHAT` instead, and the agent recaps the proof in its chat without a wait. Your next message is the answer.
 
 You can also answer in the Claude Code chat while the background wait runs. The prompt hook (`sigillum hook prompt`) then stops the wait, which prints `RESOLVED_IN_CHAT`, and the proof gets a 👌 reaction in the topic.
 
@@ -194,8 +215,8 @@ Agents run most of these commands themselves. You need `install`, `uninstall`, `
 - The `sigillum capture <ios|android|web|desktop>` command takes a screenshot. The `sigillum capture suggest` command prints the captures that worked before in this repository.
 - The `sigillum record` commands record a video. The agent starts the recording with `sigillum record start <platform>` and stops it with `sigillum record stop <platform>`, or it passes `--seconds` to stop after that many seconds. The video can have any length, but Telegram refuses uploads over 50 MB. On Android, sigillum joins several `screenrecord` segments, because that tool stops after three minutes.
 - The `sigillum review <files…>` command shows the agent its own capture before it sends it. The command lists screenshots and cuts recordings into frames under the captures directory. Then it prints what to check: the requested change, clipped text, padding, alignment and glitches.
-- The `sigillum send <files…> --summary "…"` command sends screenshots or recordings to the project's topic. The caption has four lines: the summary, project · branch · commit, the build time and agent, and the proof id. The rules for agents follow this list.
-- The `sigillum wait [PROOF_ID]` command waits for the reply to the latest proof. It prints `APPROVED`, a `FEEDBACK` block (text, transcripts and `media:` paths) or `NO_FEEDBACK`. With `--background`, it waits up to `background_wait_timeout`. With `--cancel`, it stops a running wait because the user answered in the agent's chat, and that wait prints `RESOLVED_IN_CHAT`.
+- The `sigillum send <files…> --summary "…"` command sends screenshots or recordings to the project's topic. With the local backend, it keeps the files and prints `SHOW_IN_CHAT` instead. The caption has four lines: the summary, project · branch · commit, the build time and agent, and the proof id. The rules for agents follow this list.
+- The `sigillum wait [PROOF_ID]` command waits for the reply to the latest proof. It prints `APPROVED`, a `FEEDBACK` block (text, transcripts and `media:` paths) or `NO_FEEDBACK`. For a proof kept by the local backend, it prints `SHOW_IN_CHAT`. With `--background`, it waits up to `background_wait_timeout`. With `--cancel`, it stops a running wait because the user answered in the agent's chat, and that wait prints `RESOLVED_IN_CHAT`.
 - The `sigillum wake <PROOF_ID>` command resumes the agent session that sent a proof with the replies that no wait picked up. The reply writers start it, and it logs to `~/.local/state/sigillum/wake`. Details follow this list.
 - The `sigillum inbox` command prints the unread replies to every proof of this repository. With `--peek`, it keeps the replies unread.
 - The `sigillum skip "<reason>"` command marks the current changes as not visible to users. With `--no-ui`, it also marks the whole repository as having no user interface.
@@ -223,12 +244,14 @@ The wake command leaves the replies to the session's `sigillum hook rewake` when
 - If desktop captures fail with `declined TCCs`, add `SigillumCapture.app` by hand under Screen & System Audio Recording, as described in [Desktop capture](#desktop-capture).
 - If sigillum rejects a desktop screenshot as black, the screen is probably locked. Unlock it, or capture an offscreen render.
 - If topics are not created, check that the bot has topics turned on (private chat) or that it is an admin that can manage topics (group).
+- If sigillum stopped posting to Telegram after an update, your config has no `backend` line, and the default is now `local`. Add `backend = "hermes"` or `backend = "telegram"`. Replies that arrived in the meantime are in `sigillum inbox`.
 - If replies never arrive with the telegram backend, check that `sigillum listen` runs and that no other client polls the same bot.
 
 ## Privacy
 
 - sigillum stores proof records, replies with their photos and voice notes, capture memory and a capped log under `~/.local/state/sigillum`. It deletes read replies after 30 days and keeps unread replies.
 - sigillum sends media and captions only to Telegram, or to your exec command. It also downloads the Telegram files attached to your replies. Nothing else leaves the machine.
+- With the local backend, sigillum uploads nothing: the files stay on this Mac, and the agent gets only the caption and file paths for its recap. On every backend, the agent opens the capture to review it, so its model provider can see it.
 - sigillum reads bot tokens from the environment, the Keychain or a mode-600 file at the moment it needs them. It never writes or logs them.
 
 ## Uninstall

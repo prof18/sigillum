@@ -64,7 +64,7 @@ type usageError struct{ error }
 func NewRoot(d Deps) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "sigillum",
-		Short:         "Send visual proof of agent UI work to Telegram and read the replies",
+		Short:         "Send visual proof of agent UI work to a Telegram topic or the agent's chat, and read the replies",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}

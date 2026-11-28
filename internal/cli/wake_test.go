@@ -106,6 +106,20 @@ func TestWakeResumesTheAgentWithTheReplies(t *testing.T) {
 	}
 }
 
+func TestWakeDoesNothingOnTheLocalBackend(t *testing.T) {
+	d, r := wakeDeps(t, "backend = \"local\"\n", proof.Record{Project: "myapp", RepoRoot: "/repo", Agent: "claude", SessionID: "sess-1"})
+	writeEntry(t, d, inbox.Entry{Text: "make it bigger", ReceivedAt: d.Now()})
+	if _, code := runOut(t, d, "wake", wakeProof); code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if len(r.calls) != 0 {
+		t.Fatalf("calls = %+v", r.calls)
+	}
+	if left, _ := inbox.Unread(d.Paths, wakeProof); len(left) != 1 {
+		t.Fatalf("unread = %+v", left)
+	}
+}
+
 func TestWakeLeavesRepliesToARunningWait(t *testing.T) {
 	d, r := wakeDeps(t, hermesConfig, proof.Record{RepoRoot: "/repo", Agent: "codex", SessionID: "s"})
 	writeEntry(t, d, inbox.Entry{Text: "fix it", ReceivedAt: d.Now()})

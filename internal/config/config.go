@@ -15,6 +15,7 @@ import (
 
 // Backends sigillum can send through.
 const (
+	BackendLocal    = "local"
 	BackendHermes   = "hermes"
 	BackendTelegram = "telegram"
 	BackendExec     = "exec"
@@ -60,6 +61,7 @@ type Config struct {
 	Hermes           Hermes            `toml:"hermes"`
 	Telegram         Telegram          `toml:"telegram"`
 	Exec             Exec              `toml:"exec"`
+	Local            Local             `toml:"local"`
 	Topics           map[string]string `toml:"topics"`
 
 	// Exists reports whether the config file was found.
@@ -115,6 +117,13 @@ type Exec struct {
 	Command []string `toml:"command"`
 }
 
+// Local configures the local backend: proof stays on this Mac and the agent
+// shows it in its chat.
+type Local struct {
+	// Open opens each proof file with /usr/bin/open when it is sent.
+	Open bool `toml:"open"`
+}
+
 // Load reads the config file, or returns defaults when it does not exist. It
 // never validates: only commands that talk to a backend call Validate.
 func Load(p paths.Paths) (Config, error) {
@@ -131,7 +140,7 @@ func Load(p paths.Paths) (Config, error) {
 		cfg.Exists = true
 	}
 	if cfg.Backend == "" {
-		cfg.Backend = BackendHermes
+		cfg.Backend = BackendLocal
 	}
 	if cfg.Hermes.Bin == "" {
 		cfg.Hermes.Bin = "hermes"
@@ -148,6 +157,7 @@ func Load(p paths.Paths) (Config, error) {
 // Validate checks the settings the selected backend needs.
 func (c Config) Validate() error {
 	switch c.Backend {
+	case BackendLocal:
 	case BackendHermes:
 		if c.Hermes.ChatID == "" {
 			return errors.New("config: hermes.chat_id is required for backend \"hermes\"")
@@ -167,9 +177,9 @@ func (c Config) Validate() error {
 			return errors.New("config: exec.command is required for backend \"exec\"")
 		}
 	default:
-		return fmt.Errorf("config: backend must be hermes, telegram or exec, got %q", c.Backend)
+		return fmt.Errorf("config: backend must be local, hermes, telegram or exec, got %q", c.Backend)
 	}
-	if c.Backend != BackendExec && len(c.AllowedUserIDs) == 0 {
+	if c.HasReplyChannel() && len(c.AllowedUserIDs) == 0 {
 		return errors.New("config: allowed_user_ids must list your Telegram user id, or every reply is dropped")
 	}
 	if _, err := c.WaitTimeout(); err != nil {
@@ -179,6 +189,11 @@ func (c Config) Validate() error {
 		return err
 	}
 	return nil
+}
+
+// HasReplyChannel reports whether replies to proof come back through Telegram.
+func (c Config) HasReplyChannel() bool {
+	return c.Backend == BackendHermes || c.Backend == BackendTelegram
 }
 
 // WaitTimeout parses wait_timeout, defaulting to DefaultWait.

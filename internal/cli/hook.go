@@ -178,7 +178,7 @@ func unwaitedProof(d Deps, agent, sessionID string) string {
 	if sessionID == "" || sessionID == "unknown" {
 		return ""
 	}
-	if cfg, err := config.Load(d.Paths); err == nil && cfg.Backend == config.BackendExec {
+	if cfg, err := config.Load(d.Paths); err == nil && !cfg.HasReplyChannel() {
 		return ""
 	}
 	recs, err := proof.List(d.Paths)
@@ -188,6 +188,9 @@ func unwaitedProof(d Deps, agent, sessionID string) string {
 	for _, r := range recs {
 		if r.Agent != agent || r.SessionID != sessionID {
 			continue
+		}
+		if r.Backend == config.BackendLocal {
+			return ""
 		}
 		if d.Now().Sub(r.SentAt) > config.MaxBackgroundWait {
 			return ""
@@ -208,7 +211,7 @@ func unwaitedProof(d Deps, agent, sessionID string) string {
 
 // cancelSessionWaits stops the background `sigillum wait`s of this session's
 // recent proofs: the user just wrote in the agent's chat, so they are not
-// answering on Telegram. A reply that still comes there reaches `sigillum wake`.
+// answering on the reply channel. A reply that still comes there reaches `sigillum wake`.
 func cancelSessionWaits(d Deps, agent, sessionID string) {
 	if sessionID == "" || sessionID == "unknown" {
 		return

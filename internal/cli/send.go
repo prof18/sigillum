@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/prof18/sigillum/internal/caption"
 	"github.com/prof18/sigillum/internal/config"
 	"github.com/prof18/sigillum/internal/gitfp"
 	"github.com/prof18/sigillum/internal/lockfile"
@@ -26,7 +25,7 @@ func newSend(d Deps) *cobra.Command {
 	var summary, agent, session, builtAt, dir, offscreen, external, projectName, platformList string
 	cmd := &cobra.Command{
 		Use:   "send [PLATFORM=]FILE...",
-		Short: "Send screenshots or recordings to the project's Telegram topic",
+		Short: "Send screenshots or recordings to the project's Telegram topic, or keep them for the agent's chat",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if summary == "" {
 				return usageError{errors.New("--summary is required")}
@@ -120,9 +119,6 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	if err != nil {
 		return err
 	}
-	if !cfg.Exists {
-		return fmt.Errorf("no config at %s; copy config.example.toml", d.Paths.Config)
-	}
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
@@ -137,13 +133,28 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Backend == config.BackendLocal {
+		// Not filepath.Abs: cleaning link/../a.png can name another file than
+		// the one Prepare checked.
+		wd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		for i := range files {
+			if !filepath.IsAbs(files[i].Path) {
+				files[i].Path = wd + string(filepath.Separator) + files[i].Path
+			}
+		}
+	}
 	sender, err := d.newSender(cfg, info.Name)
 	if err != nil {
 		return err
 	}
-	thread, err := resolveTopic(cmd, d, sender, info.Name)
-	if err != nil {
-		return err
+	var thread string
+	if cfg.Backend != config.BackendLocal {
+		if thread, err = resolveTopic(cmd, d, sender, info.Name); err != nil {
+			return err
+		}
 	}
 
 	rec := proof.Record{
@@ -155,10 +166,7 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	for _, f := range files {
 		rec.Files = append(rec.Files, f.Path)
 	}
-	text := caption.Format(caption.Input{
-		Summary: in.summary, Project: info.Name, Branch: info.Branch, SHA: info.SHA, Dirty: info.Dirty,
-		BuiltAt: in.builtAt, Agent: in.agent, SessionID: in.session, ProofID: rec.ID, Platforms: in.platforms,
-	})
+	text := captionFor(rec)
 	// Fingerprint before uploading, so edits made during the upload stay uncleared.
 	fp, fpErr := gitfp.Compute(ctx, d.Runner, info.Root)
 	if fpErr != nil {
@@ -184,6 +192,12 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 		if err := session.ClearRepo(d.Paths, info.Root, fp, rec.ID); err != nil {
 			logfile.Event(d.Paths.Log(), d.Now(), "send-clear", "project", info.Name, "error", err.Error())
 		}
+	}
+	if cfg.Backend == config.BackendLocal {
+		if _, err := fmt.Fprintf(d.Stdout, "kept %s for %s\n", rec.ID, info.Name); err != nil {
+			return err
+		}
+		return printShowInChat(d.Stdout, rec)
 	}
 	_, err = fmt.Fprintf(d.Stdout, "sent %s to %s\n", rec.ID, info.Name)
 	return err

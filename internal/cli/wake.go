@@ -48,7 +48,7 @@ func runWake(ctx context.Context, d Deps, proofID string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Wake.Disabled || cfg.Backend == config.BackendExec {
+	if cfg.Wake.Disabled || !cfg.HasReplyChannel() {
 		return nil
 	}
 	rec, err := proof.Load(d.Paths, proofID)

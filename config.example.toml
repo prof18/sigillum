@@ -1,9 +1,10 @@
 # sigillum configuration. Copy to ~/.config/sigillum/config.toml and edit.
 # Every id below is a placeholder; put your real values only in your own copy.
 
-# How proof is sent: "hermes" (through an existing Hermes gateway),
+# How proof is sent: "local" (the default: proof stays on this Mac and the
+# agent shows it in its chat), "hermes" (through an existing Hermes gateway),
 # "telegram" (your own bot) or "exec" (any command, send only).
-backend = "hermes"
+backend = "local"
 
 # Telegram user ids whose replies and reactions count. In a private chat with
 # the bot, your chat id is your user id.
@@ -29,6 +30,10 @@ helper_app = ""
 # Telegram backend only: a command that prints a transcript of a voice note.
 # "{file}" is replaced with the audio file path. Leave empty to skip.
 stt_command = []
+
+[local]
+# Open each proof file in its default app (Preview, QuickTime) when it is sent.
+open = false
 
 [hermes]
 # The hermes CLI to run.

@@ -1,4 +1,4 @@
-// Command sigillum sends visual proof of agent UI work to Telegram.
+// Command sigillum sends visual proof of agent UI work to Telegram or to the agent's chat.
 package main
 
 import (
