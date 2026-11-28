@@ -1,24 +1,24 @@
 # sigillum
 
-sigillum makes coding agents (Claude Code, Codex and Pi) show visual proof of what they built. When a task changes something a user can see, the agent captures the real running app as a screenshot or a short mp4, checks the capture itself, and shows it to you. By default it shows the proof in its chat. If you want to review from your phone, it sends the proof to a Telegram topic for each project instead.
+sigillum makes coding agents (Claude Code, Codex and Pi) show visual proof of what they built. When a task changes something a user can see, the agent captures the real running app as a screenshot or a short mp4. It checks the capture itself, then shows it to you.
 
-In the chat, your next message is the answer. On Telegram, you approve with a word or a 👍 reaction, or you reply with feedback: text, an annotated photo or a voice note. sigillum routes the reply back to the agent session that sent the proof.
+By default, the agent shows the proof in its chat, and your next message is the answer. To review from your phone instead, connect a Telegram bot: each project gets its own topic. There you approve with a word or a 👍 reaction, or you reply with text, an annotated photo or a voice note. sigillum routes the reply back to the agent session that sent the proof.
 
-sigillum is in early development, and it runs only on macOS.
+sigillum is still in early development, and it runs only on macOS.
 
 ## Quick start
 
-In the chat, with no config file needed:
+To see proof in the agent's chat, you need no config file:
 
 1. Install sigillum and `ffmpeg` (see [Install](#install)).
 2. Connect each agent you use with its install command: `sigillum install claude`, `sigillum install codex` or `sigillum install pi`.
 3. If you build macOS apps, grant the capture helper the Screen Recording permission (see [Desktop capture](#desktop-capture)).
 4. Send a test proof (see [Try it](#try-it)).
 
-On your phone, do the steps above first, then:
+To review proof on your phone, do the steps above first, then:
 
 1. Create a Telegram bot and find your chat id and user id (see [Set up Telegram](#set-up-telegram)).
-2. Copy [`config.example.toml`](config.example.toml) to `~/.config/sigillum/config.toml`, set `backend = "hermes"` or `backend = "telegram"` in the copy, then fill in your ids (see [Configuration](#configuration)). The example says `backend = "local"`, and a copy that keeps that line stays in the chat.
+2. Copy [`config.example.toml`](config.example.toml) to `~/.config/sigillum/config.toml`, set `backend = "hermes"` or `backend = "telegram"` in the copy, then fill in your ids (see [Configuration](#configuration)). The example sets `backend = "local"`, so a copy that keeps that line still shows proof in the chat.
 3. If you use the hermes backend, run `sigillum install hermes` and restart the Hermes gateway (see [hermes backend](#hermes-backend)). If you use the telegram backend, run `sigillum install listener`, then run the `launchctl bootstrap` line it prints (see [telegram backend](#telegram-backend)).
 
 From then on, the agent hooks ask for proof whenever an agent finishes a task that changed files.
@@ -52,7 +52,7 @@ After you upgrade sigillum, refresh what each agent loaded: run `claude plugin u
 
 ## Set up Telegram
 
-sigillum talks to Telegram through a bot. Each repository gets its own topic, and worktrees share the topic of their main repository.
+sigillum sends proof to Telegram through a bot that you create. The bot posts each repository's proof in its own topic, and a worktree uses the topic of its main repository.
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token. With the hermes backend, use the bot your Hermes gateway already runs.
 2. Choose where proof goes:
@@ -146,12 +146,14 @@ agent finishes a task
        └─ agent builds and runs the app
             └─ sigillum capture / record  (iOS simulator, Android device, web page, macOS window)
                  └─ sigillum review  → agent checks the capture against the task and for UI glitches; wrong? fix, rebuild, recapture
-                 └─ sigillum send  → Telegram topic "<project>" (one topic per repository; worktrees share their main repository's topic)
-                      └─ local backend: the agent recaps the proof in its chat; your next message is the answer
-                      └─ you reply: "ok", 👍, an annotated photo, a voice note
-                           └─ Hermes plugin or sigillum listen → inbox (~/.local/state/sigillum/inbox)
-                                └─ sigillum wait → APPROVED | FEEDBACK … | NO_FEEDBACK
-                                └─ reply after the wait ended? the open session wakes with it (sigillum hook rewake), or sigillum wake resumes a closed one
+                 └─ sigillum send
+                      ├─ local backend: prints SHOW_IN_CHAT → the agent recaps the proof in its chat
+                      │    └─ your next message in the chat is the answer
+                      └─ hermes or telegram backend: Telegram topic "<project>" (one per repository; worktrees share their main repository's topic)
+                           └─ you reply: "ok", 👍, an annotated photo, a voice note
+                                └─ Hermes plugin or sigillum listen → inbox (~/.local/state/sigillum/inbox)
+                                     └─ sigillum wait → APPROVED | FEEDBACK … | NO_FEEDBACK
+                                     └─ reply after the wait ended? the open session wakes with it (sigillum hook rewake), or sigillum wake resumes a closed one
 ```
 
 When an agent tries to finish a task that changed files, the stop hook blocks it until it sends proof or skips. If the change is not visible (a refactor, tests or docs), the agent runs `sigillum skip "<reason>"`, and the hook lets it finish.
@@ -162,9 +164,9 @@ In a repository with no user interface (a CLI, a library or a server), the agent
 
 With the hermes and telegram backends, after the agent sends proof, it runs `sigillum wait`. If it skips the wait, the stop hook asks for it once. Claude Code runs the wait as a background command with `--background`, for up to `background_wait_timeout` (at most 115 minutes). Codex and Pi wait in the foreground for `wait_timeout`.
 
-With the local backend, `send` prints `SHOW_IN_CHAT` instead, and the agent recaps the proof in its chat without a wait. Your next message is the answer.
-
 You can also answer in the Claude Code chat while the background wait runs. The prompt hook (`sigillum hook prompt`) then stops the wait, which prints `RESOLVED_IN_CHAT`, and the proof gets a 👌 reaction in the topic.
+
+With the local backend, `send` prints `SHOW_IN_CHAT` instead, and the agent recaps the proof in its chat without a wait. Your next message is the answer.
 
 ### Replies after the wait ended
 
@@ -176,9 +178,9 @@ Wake never resumes a Claude Code session that is open in a chat without a listen
 
 ## Desktop capture
 
-A small helper app, `SigillumCapture.app`, captures macOS windows and displays with ScreenCaptureKit. The helper holds the Screen Recording permission itself, so sigillum works from any terminal or agent.
+sigillum captures macOS windows and displays through `SigillumCapture.app`, a small helper app built on ScreenCaptureKit. The helper holds the Screen Recording permission itself, so sigillum can capture from any terminal or agent.
 
-1. Install the helper. Homebrew installs it together with sigillum. In a checkout, the build script `script/build-helper.sh` builds `helper/build/SigillumCapture.app`.
+1. Install the helper. Homebrew installs it together with sigillum. In a checkout, run `script/build-helper.sh`, which builds `helper/build/SigillumCapture.app`.
 2. Grant it Screen Recording once. Open System Settings → Privacy & Security → Screen & System Audio Recording, click **+** and add `SigillumCapture.app`. macOS can refuse the first capture without a prompt and without listing the app (`The user declined TCCs for application, window, display capture`). Add the app with **+** instead of waiting for a prompt.
 3. Capture:
 
@@ -210,7 +212,7 @@ Ad-hoc signed development builds are expected to need the Screen Recording grant
 
 ## Commands
 
-Agents run most of these commands themselves. You need `install`, `uninstall`, `inbox`, `ui` and the commands in [Try it](#try-it).
+Agents run most of these commands themselves. You run `install`, `uninstall`, `inbox` and `ui` yourself, and the commands in [Try it](#try-it) when you test sigillum.
 
 - The `sigillum capture <ios|android|web|desktop>` command takes a screenshot. The `sigillum capture suggest` command prints the captures that worked before in this repository.
 - The `sigillum record` commands record a video. The agent starts the recording with `sigillum record start <platform>` and stops it with `sigillum record stop <platform>`, or it passes `--seconds` to stop after that many seconds. The video can have any length, but `sigillum send` refuses files over 50 MB, Telegram's upload limit, on every backend. On Android, sigillum joins several `screenrecord` segments, because that tool stops after three minutes.
@@ -250,7 +252,7 @@ The wake command leaves the replies to the session's `sigillum hook rewake` when
 ## Privacy
 
 - sigillum stores proof records, replies with their photos and voice notes, capture memory and a capped log under `~/.local/state/sigillum`. It deletes read replies after 30 days and keeps unread replies.
-- sigillum sends media and captions only to Telegram, or to your exec command. It also downloads the Telegram files attached to your replies. Nothing else leaves the machine.
+- With the hermes and telegram backends, sigillum sends media and captions only to Telegram. With the exec backend, it sends them only to your command. sigillum also downloads the Telegram files attached to your replies. Nothing else leaves the machine.
 - With the local backend, sigillum uploads nothing: the files stay on this Mac, and the agent gets only the caption and file paths for its recap. On every backend, the agent opens the capture to review it, so its model provider can see it.
 - sigillum reads bot tokens from the environment, the Keychain or a mode-600 file at the moment it needs them. It never writes or logs them.
 

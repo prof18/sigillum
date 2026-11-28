@@ -26,7 +26,7 @@ When a task changes something a user of the app can see, show the user the real 
 - Run `sigillum capture suggest` to reuse what worked last time.
 - When capturing, pass `--launch "<build and run command>"` and `--app-id <bundle id or package>`, so the next session can reuse them.
 - For a static change, run `sigillum capture <platform> …` to take a screenshot. The platform is ios, android, web or desktop.
-- For a flow or an animation, run `sigillum record start <platform> …`, drive the flow, then run `sigillum record stop <platform>`. There is no length limit, but uploads must stay under 50 MB.
+- For a flow or an animation, run `sigillum record start <platform> …`, drive the flow, then run `sigillum record stop <platform>`. There is no length limit, but `sigillum send` refuses files over 50 MB.
 - Capture the whole screen, window or page.
 - Every platform the change affects needs its own capture. A change on several platforms (shared code, or edits for Android, iOS, desktop, web or anything else the project runs on) needs one capture per platform, all in the same send: proof from one platform does not stand in for the others. If one platform cannot be captured, say which and why in `--summary`.
 - Keep capture files out of the repository: use the default output paths. A capture saved inside the repository changes the working tree and triggers the hook again.
@@ -43,11 +43,16 @@ When a task changes something a user of the app can see, show the user the real 
 
 ## 6. Review before sending
 
-A capture is how you check your own work, not only how you show it. Look at it before the user does.
+Use the capture to check your own work before the user sees it.
 
 - Run `sigillum review FILES` on everything you are about to send. Screenshots are listed as they are; recordings are cut into frames (about one a second). Open every image it prints and look at it yourself.
-- Check it against what the user asked for: the right screen, the requested change actually visible, the behaviour and data you expect, every step of the flow in a recording.
-- Check it for anything off in the UI: clipped, truncated or overlapping text; uneven or misplaced padding and margins; misaligned elements; wrong colours, contrast or theme; broken, stretched or missing images and icons; glitches, flicker or layout jumps between frames; content under the status bar, notch, navigation bar or keyboard; stale screens, error pages or spinners where content should be.
+- Check the capture against what the user asked for. It must show the right screen, the requested change and the behaviour and data you expect. A recording must cover every step of the flow.
+- Check the capture for anything off in the UI:
+  - Look for clipped, truncated or overlapping text, and for misaligned elements.
+  - Look for uneven or misplaced padding and margins, and for wrong colours, contrast or theme.
+  - Look for broken, stretched or missing images and icons, and for glitches, flicker or layout jumps between frames.
+  - Look for content hidden under the status bar, notch, navigation bar or keyboard.
+  - Look for stale screens, error pages or spinners where content should be.
 - If anything is wrong or looks off, do not send. Fix the code, rebuild, capture again and review again. Repeat until the capture shows the change done right. Fix visual problems your change caused or exposed even when the task did not mention them; for an unrelated problem that was already there, mention it in `--summary` instead of fixing it.
 - The send command refuses a file that `sigillum review` has not shown you. It also refuses a file you captured again after its review.
 
@@ -72,4 +77,4 @@ A capture is how you check your own work, not only how you show it. Look at it b
 
 - Run `sigillum skip "<reason>"` when the change is not visible, or when capture is impossible and fixing that is outside the task.
 - When the repository has no user interface at all (a CLI, a library, a server, infrastructure, a docs or notes repository), run `sigillum skip --no-ui "<reason>"` instead: sigillum then stops asking for proof in this repository. Do not use it for an app whose current change merely happens to be invisible.
-- If a repository marked this way gains a UI, run `sigillum ui on`.
+- If a repository marked with `--no-ui` later gets a user interface, run `sigillum ui on` so the hooks ask for proof again.
