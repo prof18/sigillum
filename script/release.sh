@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # Builds a notarized release of sigillum:
-#   SIGILLUM_SIGN_IDENTITY="Developer ID Application: …" \
-#   SIGILLUM_NOTARY_PROFILE=<notarytool keychain profile> script/release.sh VERSION
+#   SIGILLUM_SIGN_IDENTITY="Developer ID Application: …" script/release.sh VERSION
+# Notarization goes through the asc CLI, which must already be authenticated
+# (`asc auth status`).
 # Output: dist/sigillum-VERSION-darwin-universal.tar.gz, its .sha256 and
 # dist/sigillum.rb. Publishing is left to the user.
 set -euo pipefail
@@ -15,12 +16,14 @@ if [ "$#" -ne 1 ] || [ -z "$1" ]; then
 fi
 version="$1"
 
-for var in SIGILLUM_SIGN_IDENTITY SIGILLUM_NOTARY_PROFILE; do
-  if [ -z "${!var:-}" ]; then
-    echo "release: set $var in the environment" >&2
-    exit 1
-  fi
-done
+if [ -z "${SIGILLUM_SIGN_IDENTITY:-}" ]; then
+  echo "release: set SIGILLUM_SIGN_IDENTITY in the environment" >&2
+  exit 1
+fi
+if ! asc auth status >/dev/null; then
+  echo "release: asc is not authenticated; run asc auth login first" >&2
+  exit 1
+fi
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "release: the working tree is dirty; commit or remove the changes first" >&2
@@ -56,7 +59,14 @@ ditto "$app" "$work/libexec/SigillumCapture.app"
 # executable cannot be stapled, so only the app gets the ticket attached.
 zip="$dist/notarize-$version.zip"
 ditto -c -k --keepParent "$work" "$zip"
-xcrun notarytool submit "$zip" --keychain-profile "$SIGILLUM_NOTARY_PROFILE" --wait
+result="$dist/notarization-$version.json"
+asc notarization submit --file "$zip" --wait --timeout 1h --output json >"$result"
+status="$(jq -r '.data.attributes.status // .status // empty' "$result")"
+if [ "$status" != "Accepted" ]; then
+  cat "$result" >&2
+  echo "release: notarization returned ${status:-an unknown status}" >&2
+  exit 1
+fi
 xcrun stapler staple "$work/libexec/SigillumCapture.app"
 rm "$zip"
 

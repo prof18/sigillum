@@ -35,13 +35,13 @@ func TestUnattendedSessionScheduledTask(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_ACCOUNT_UUID", "acct")
 	t.Setenv("CLAUDE_CODE_ORGANIZATION_UUID", "org")
 	writeHostRecord(t, home,
-		`{"scheduledTaskId":"feedflow-daily-triage","cwd":"/x"}`)
+		`{"scheduledTaskId":"daily-triage","cwd":"/x"}`)
 
 	task, ok := unattendedSession()
 	if !ok {
 		t.Fatal("want unattended")
 	}
-	if task != "feedflow-daily-triage" {
+	if task != "daily-triage" {
 		t.Fatalf("task = %q", task)
 	}
 }
@@ -132,7 +132,7 @@ func TestUnattendedSessionScheduledRunFlagMalformedRecord(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_HOST_SCHEDULED_RUN", "1")
 	t.Setenv("CLAUDE_CODE_ACCOUNT_UUID", "acct")
 	t.Setenv("CLAUDE_CODE_ORGANIZATION_UUID", "org")
-	writeHostRecord(t, home, `{"scheduledTaskId":"feedflow-dai`)
+	writeHostRecord(t, home, `{"scheduledTaskId":"daily-tri`)
 
 	if _, ok := unattendedSession(); !ok {
 		t.Fatal("scheduled-run flag with a half-written record: want unattended")
