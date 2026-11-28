@@ -168,7 +168,7 @@ You can also answer in the Claude Code chat while the background wait runs. The 
 
 ### Replies after the wait ended
 
-sigillum keeps a reply that arrives when no wait is listening. While a Claude Code or Pi session is still open, `sigillum hook rewake` waits in the background and wakes that chat with the reply. Claude Code runs it as an `asyncRewake` hook after each turn, and the Pi extension keeps one running per session.
+With the hermes and telegram backends, sigillum keeps a reply that arrives when no wait is listening. While a Claude Code or Pi session is still open, `sigillum hook rewake` waits in the background and wakes that chat with the reply. Claude Code runs it as an `asyncRewake` hook after each turn, and the Pi extension keeps one running per session.
 
 If the session is closed, the Hermes plugin or the listener starts `sigillum wake`. This command resumes the session that sent the proof and gives it the reply as its next instruction. It runs `claude --bg --resume`, `codex exec resume` or `pi -p --session`, depending on the agent.
 
@@ -213,7 +213,7 @@ Ad-hoc signed development builds are expected to need the Screen Recording grant
 Agents run most of these commands themselves. You need `install`, `uninstall`, `inbox`, `ui` and the commands in [Try it](#try-it).
 
 - The `sigillum capture <ios|android|web|desktop>` command takes a screenshot. The `sigillum capture suggest` command prints the captures that worked before in this repository.
-- The `sigillum record` commands record a video. The agent starts the recording with `sigillum record start <platform>` and stops it with `sigillum record stop <platform>`, or it passes `--seconds` to stop after that many seconds. The video can have any length, but Telegram refuses uploads over 50 MB. On Android, sigillum joins several `screenrecord` segments, because that tool stops after three minutes.
+- The `sigillum record` commands record a video. The agent starts the recording with `sigillum record start <platform>` and stops it with `sigillum record stop <platform>`, or it passes `--seconds` to stop after that many seconds. The video can have any length, but `sigillum send` refuses files over 50 MB, Telegram's upload limit, on every backend. On Android, sigillum joins several `screenrecord` segments, because that tool stops after three minutes.
 - The `sigillum review <files…>` command shows the agent its own capture before it sends it. The command lists screenshots and cuts recordings into frames under the captures directory. Then it prints what to check: the requested change, clipped text, padding, alignment and glitches.
 - The `sigillum send <files…> --summary "…"` command sends screenshots or recordings to the project's topic. With the local backend, it keeps the files and prints `SHOW_IN_CHAT` instead. The caption has four lines: the summary, project · branch · commit, the build time and agent, and the proof id. The rules for agents follow this list.
 - The `sigillum wait [PROOF_ID]` command waits for the reply to the latest proof. It prints `APPROVED`, a `FEEDBACK` block (text, transcripts and `media:` paths) or `NO_FEEDBACK`. For a proof kept by the local backend, it prints `SHOW_IN_CHAT`. With `--background`, it waits up to `background_wait_timeout`. With `--cancel`, it stops a running wait because the user answered in the agent's chat, and that wait prints `RESOLVED_IN_CHAT`.

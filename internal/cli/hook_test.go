@@ -408,6 +408,23 @@ func TestStopDoesNotAskForTheWaitOfALocalProof(t *testing.T) {
 	}
 }
 
+func TestStopDoesNotAskForTheWaitAfterASwitchToLocal(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, hermesConfig)
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "screen.txt", "v2")
+	if code := Execute(d, []string{"send", reviewed(t, d, capturedPNG(t, d)), "--summary", "x", "--agent", "claude", "--session", "s1", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
+		t.Fatalf("send exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if err := os.WriteFile(d.Paths.Config, []byte("backend = \"local\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
+		t.Fatal("asked for the wait after switching to local")
+	}
+}
+
 func TestStopAllowsOnceTheWaitStarted(t *testing.T) {
 	repo := gitInit(t)
 	d := hookDeps(t, hermesConfig)
