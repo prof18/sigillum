@@ -168,17 +168,13 @@ func (bigOutputRunner) Run(_ context.Context, _ []string, _, name string, args .
 func TestRejected(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]string{
-		filepath.Join(dir, "missing.png"):          "no such file",
-		dir:                                        "not a regular file",
-		touch(t, dir, "a.gif", 10):                 "unsupported file type",
-		touch(t, dir, "big.mp4", 51*1024*1024):     "larger than 50 MB",
-		touch(t, dir, "photo.png", 11*1024*1024+1): "",
+		filepath.Join(dir, "missing.png"):      "no such file",
+		dir:                                    "not a regular file",
+		touch(t, dir, "a.gif", 10):             "unsupported file type",
+		touch(t, dir, "big.mp4", 51*1024*1024): "larger than 50 MB",
 	}
 	for path, want := range cases {
 		_, err := Prepare(t.Context(), &fakeRunner{duration: "1"}, dir, []string{path})
-		if want == "" {
-			continue
-		}
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", filepath.Base(path), err, want)
 		}

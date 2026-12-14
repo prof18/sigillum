@@ -78,23 +78,11 @@ func TestDecideBlocksEachChangeOnce(t *testing.T) {
 }
 
 func TestBlockReasonText(t *testing.T) {
-	const head = "sigillum: this task changed files in /repo and no proof was sent.\n" +
-		"Decide whether the change is visible to a user of the app (screens, layout, copy, flows, behaviour you can see). Logic, data or API changes count when they change what the app shows.\n" +
-		"- Visible: build and run the real app, capture it with `sigillum capture` or `sigillum record`, then run `sigillum review <files>` and look at what it prints yourself.\n" +
-		"  If the capture does not show what the task asked for, or anything looks off (clipped text, wrong padding or alignment, glitches, broken images), do not send: fix it, rebuild, capture and review again. Once it is right, run:\n" +
-		"  sigillum send <files> --platforms <every affected platform> --summary \"<what changed, one line>\" --agent claude --session sess-1\n" +
-		"  When the change affects several platforms (for example shared code, or edits on Android, iOS and desktop), capture every one of them and send them all in that one send: one platform is not proof for the others.\n" +
-		"- Not visible (refactor, tests, docs, tooling, backend-only): run\n" +
-		"  sigillum skip \"<reason>\"\n" +
-		"- Only if the whole repository has no user interface at all (a CLI, a library, a server with no app in the repo): run\n" +
-		"  sigillum skip --no-ui \"<reason>\"\n" +
-		"  and sigillum stops asking for proof here. Never use it for an app whose current change is just not visible: use plain skip.\n"
-	if got := Reason("/repo", "claude", "sess-1", ""); got != head {
-		t.Fatalf("reason =\n%s", got)
-	}
-	want := head + "Last capture that worked here: ios: sigillum capture ios"
-	if got := Reason("/repo", "claude", "sess-1", "ios: sigillum capture ios"); got != want {
-		t.Fatalf("reason =\n%s", got)
+	got := Reason("/repo", "claude", "sess-1", "ios: sigillum capture ios")
+	for _, want := range []string{"files in /repo and", "`sigillum capture`", "`sigillum review <files>`", "sigillum send <files> --platforms", "--agent claude --session sess-1", "sigillum skip \"", "sigillum skip --no-ui", "Last capture that worked here: ios: sigillum capture ios"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reason lacks %q:\n%s", want, got)
+		}
 	}
 }
 

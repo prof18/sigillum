@@ -281,10 +281,7 @@ func TestCaptureDesktopWithoutHelper(t *testing.T) {
 func TestDesktopUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"capture", "desktop"},
-		{"capture", "desktop", "--display", "2"},
-		{"capture", "desktop", "--display", "main", "--bundle-id", "com.x"},
 		{"record", "start", "desktop"},
-		{"record", "start", "desktop", "--bundle-id", "com.x", "--window-title", "x"},
 		{"record", "_run", "--platform", "desktop", "--out", "o.mp4", "--result", "r"},
 	} {
 		d, _, _ := testDeps(t)

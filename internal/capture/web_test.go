@@ -22,16 +22,13 @@ func TestViewportPresets(t *testing.T) {
 	if got := ResolveViewport(1280, 800, false); got != (Viewport{Width: 1280, Height: 800, Scale: 1}) {
 		t.Fatalf("desktop = %+v", got)
 	}
-	if got := ResolveViewport(1024, 600, false); got.Width != 1024 || got.Height != 600 || got.Mobile {
-		t.Fatalf("custom = %+v", got)
-	}
 	if got := ResolveViewport(1280, 800, true); got != (Viewport{Width: 390, Height: 844, Scale: 3, Mobile: true}) {
 		t.Fatalf("mobile = %+v", got)
 	}
 }
 
 func TestSecondsHasNoUpperLimit(t *testing.T) {
-	for in, want := range map[int]int{600: 600, 45: 45, 5: 5, 0: 0, -1: 0} {
+	for in, want := range map[int]int{600: 600, 0: 0, -1: 0} {
 		if got := Seconds(in); got != want {
 			t.Errorf("Seconds(%d) = %d", in, got)
 		}

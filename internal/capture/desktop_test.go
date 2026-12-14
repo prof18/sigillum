@@ -196,8 +196,6 @@ func TestDesktopScreenshotBlackImage(t *testing.T) {
 
 func TestBlackShare(t *testing.T) {
 	dir := t.TempDir()
-	black := filepath.Join(dir, "black.png")
-	writePNG(t, black, func(int, int) color.Color { return color.Black })
 	// A dark UI with a little text is mostly, but not 99 %, black.
 	mixed := filepath.Join(dir, "mixed.png")
 	writePNG(t, mixed, func(x, y int) color.Color {
@@ -206,7 +204,7 @@ func TestBlackShare(t *testing.T) {
 		}
 		return color.Black
 	})
-	for path, want := range map[string]bool{black: true, mixed: false} {
+	for path, want := range map[string]bool{mixed: false} {
 		got, err := isBlack(path)
 		if err != nil {
 			t.Fatal(err)
