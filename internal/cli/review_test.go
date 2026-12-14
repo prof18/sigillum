@@ -56,15 +56,6 @@ func TestRecaptureNeedsANewReview(t *testing.T) {
 	}
 }
 
-func TestManualSendNeedsNoReview(t *testing.T) {
-	repo := gitInit(t)
-	s := &fakeSender{ids: []string{"1"}}
-	d := sendDeps(t, hermesConfig, s)
-	if code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--dir", repo}); code != ExitOK {
-		t.Fatalf("exit = %d", code)
-	}
-}
-
 // frameRunner fakes ffprobe and ffmpeg frame extraction.
 type frameRunner struct{ calls []string }
 

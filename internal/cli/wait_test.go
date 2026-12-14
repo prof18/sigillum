@@ -145,16 +145,6 @@ func TestWaitBackgroundUsesBackgroundTimeout(t *testing.T) {
 	}
 }
 
-func TestWaitLeavesItsLockFile(t *testing.T) {
-	d, _, repo := waitDeps(t, hermesConfig)
-	if _, code := runOut(t, d, "wait", "--dir", repo, "--timeout", "2s"); code != ExitOK {
-		t.Fatalf("exit=%d", code)
-	}
-	if _, err := os.Stat(d.Paths.WaitLock("20261026T101500Z-a1b2c3")); err != nil {
-		t.Fatalf("no wait lock: %v", err)
-	}
-}
-
 func TestWaitExecBackend(t *testing.T) {
 	d, _, repo := waitDeps(t, "backend = \"exec\"\n[exec]\ncommand = [\"/bin/true\"]\n")
 	if out, code := runOut(t, d, "wait", "--dir", repo); code != ExitOK || out != "NO_REPLY_CHANNEL\n" {

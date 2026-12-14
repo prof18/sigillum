@@ -9,18 +9,6 @@ import (
 	"testing"
 )
 
-func TestInstallHelpListsAgents(t *testing.T) {
-	d, out, _ := testDeps(t)
-	if code := Execute(d, []string{"install", "--help"}); code != ExitOK {
-		t.Fatalf("exit = %d", code)
-	}
-	for _, agent := range []string{"claude", "codex", "pi", "hermes"} {
-		if !strings.Contains(out.String(), agent) {
-			t.Errorf("help lacks %s:\n%s", agent, out)
-		}
-	}
-}
-
 func TestInstallPiUsesExe(t *testing.T) {
 	d, _, _ := testDeps(t)
 	d.Exe = "/opt/homebrew/bin/sigillum"

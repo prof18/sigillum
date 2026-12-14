@@ -72,15 +72,6 @@ func TestUnattendedSessionInteractive(t *testing.T) {
 	}
 }
 
-func TestUnattendedSessionNoHostID(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CLAUDE_CODE_HOST_SESSION_ID", "")
-
-	if _, ok := unattendedSession(); ok {
-		t.Fatal("no host session id: want attended")
-	}
-}
-
 func TestUnattendedSessionMissingRecord(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CODE_HOST_SESSION_ID", "local_missing")

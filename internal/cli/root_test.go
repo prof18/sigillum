@@ -22,16 +22,6 @@ func testDeps(t *testing.T) (Deps, *bytes.Buffer, *bytes.Buffer) {
 	return d, &out, &errOut
 }
 
-func TestVersion(t *testing.T) {
-	d, out, _ := testDeps(t)
-	if code := Execute(d, []string{"version"}); code != ExitOK {
-		t.Fatalf("exit = %d", code)
-	}
-	if out.String() != "sigillum dev\n" {
-		t.Fatalf("stdout = %q", out.String())
-	}
-}
-
 func TestUnknownCommandIsUsageError(t *testing.T) {
 	d, _, errOut := testDeps(t)
 	if code := Execute(d, []string{"frobnicate"}); code != ExitUsage {

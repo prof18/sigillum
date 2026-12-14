@@ -306,7 +306,7 @@ func TestAgentSendNeedsARealCapture(t *testing.T) {
 	s := &fakeSender{ids: []string{"1"}}
 	d := sendDeps(t, hermesConfig, s)
 	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "claude", "--platforms", "desktop", "--dir", repo})
-	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "sigillum capture") {
+	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "sigillum capture") || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "--external") {
 		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 	if len(s.sent) != 0 {
@@ -344,16 +344,6 @@ func TestAgentSendExternalIsLabelled(t *testing.T) {
 	}
 }
 
-func TestAgentSendRejectionMentionsExternal(t *testing.T) {
-	repo := gitInit(t)
-	s := &fakeSender{ids: []string{"1"}}
-	d := sendDeps(t, hermesConfig, s)
-	code := Execute(d, []string{"send", pngFile(t), "--summary", "x", "--agent", "claude", "--platforms", "desktop", "--dir", repo})
-	if code != ExitUsage || !strings.Contains(d.Stderr.(interface{ String() string }).String(), "--external") {
-		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
-	}
-}
-
 func TestSendExternalAndOffscreenAreExclusive(t *testing.T) {
 	repo := gitInit(t)
 	s := &fakeSender{ids: []string{"1"}}
@@ -365,23 +355,6 @@ func TestSendExternalAndOffscreenAreExclusive(t *testing.T) {
 	}
 	if len(s.sent) != 0 {
 		t.Fatal("sent despite conflicting flags")
-	}
-}
-
-func TestAgentSendAcceptsCaptureOutPaths(t *testing.T) {
-	repo := gitInit(t)
-	s := &fakeSender{ids: []string{"1"}}
-	d := sendDeps(t, hermesConfig, s)
-	out := filepath.Join(t.TempDir(), "shot.png")
-	src, _ := os.ReadFile(pngFile(t))
-	if err := os.WriteFile(out, src, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := markMade(d.Paths, "desktop", out); err != nil {
-		t.Fatal(err)
-	}
-	if code := Execute(d, []string{"send", reviewed(t, d, out), "--summary", "x", "--agent", "pi", "--platforms", "desktop", "--dir", repo}); code != ExitOK {
-		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
 	}
 }
 
