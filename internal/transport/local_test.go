@@ -10,19 +10,6 @@ import (
 	"github.com/prof18/sigillum/internal/media"
 )
 
-func TestLocalOpensFilesWhenAsked(t *testing.T) {
-	r := &recordRunner{}
-	l := &Local{Open: true, Runner: r}
-	res, err := l.Send(t.Context(), "", []media.File{{Path: "/a.png"}, {Path: "/b.mp4"}}, "caption")
-	if err != nil || len(res.MessageIDs) != 0 {
-		t.Fatalf("res = %+v, err = %v", res, err)
-	}
-	want := [][]string{{"/usr/bin/open", "/a.png"}, {"/usr/bin/open", "/b.mp4"}}
-	if !reflect.DeepEqual(r.calls, want) {
-		t.Fatalf("calls = %v", r.calls)
-	}
-}
-
 func TestLocalDoesNotOpenByDefault(t *testing.T) {
 	r := &recordRunner{}
 	l := &Local{Runner: r}

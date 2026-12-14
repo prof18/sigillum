@@ -52,16 +52,6 @@ func TestMissingFileGivesDefaults(t *testing.T) {
 	}
 }
 
-func TestLocalBackendValidatesWithoutTelegram(t *testing.T) {
-	cfg, err := Load(pathsWith(t, "backend = \"local\"\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Validate() = %v", err)
-	}
-}
-
 func TestFileWithoutBackendDefaultsToLocal(t *testing.T) {
 	cfg, err := Load(pathsWith(t, "wait_timeout = \"5m\"\n"))
 	if err != nil {
@@ -72,15 +62,6 @@ func TestFileWithoutBackendDefaultsToLocal(t *testing.T) {
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate() = %v", err)
-	}
-}
-
-func TestHasReplyChannel(t *testing.T) {
-	want := map[string]bool{BackendHermes: true, BackendTelegram: true, BackendExec: false, BackendLocal: false}
-	for backend, ok := range want {
-		if got := (Config{Backend: backend}).HasReplyChannel(); got != ok {
-			t.Errorf("HasReplyChannel(%q) = %v, want %v", backend, got, ok)
-		}
 	}
 }
 

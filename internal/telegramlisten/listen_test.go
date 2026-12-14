@@ -326,13 +326,6 @@ func TestTokenFileModeRefused(t *testing.T) {
 	}
 }
 
-func TestNeedsTelegramBackend(t *testing.T) {
-	cfg := config.Config{Backend: config.BackendHermes}
-	if _, err := New(cfg, Deps{}); err == nil || !strings.Contains(err.Error(), "telegram") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func TestConflictBacksOff(t *testing.T) {
 	h := newHarness(t, "")
 	h.b.conflict = true

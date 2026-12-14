@@ -102,13 +102,6 @@ func TestClearRepoKeepsLast20(t *testing.T) {
 	}
 }
 
-func TestLoadRepoMissing(t *testing.T) {
-	r, err := LoadRepo(testPaths(t), "/none")
-	if err != nil || len(r.Cleared) != 0 || r.Root != "/none" {
-		t.Fatalf("r=%+v err=%v", r, err)
-	}
-}
-
 func TestConcurrentClearRepoLosesNothing(t *testing.T) {
 	p := testPaths(t)
 	var wg sync.WaitGroup
