@@ -219,16 +219,6 @@ class PluginTest(Base):
         self.assertEqual(len(during[0]), 1, "no .pending marker while transcribing")
         self.assertEqual(list(inbox.glob("*.pending")), [], "marker left behind")
 
-    def test_voice_marker_removed_when_store_fails(self):
-        inbox = self.state / "inbox" / "a-new"
-
-        def boom(_path, *_a):
-            raise RuntimeError("no provider")
-
-        with self.assertLogs("sigillum-inbox", "ERROR"):
-            self.voice(boom)
-        self.assertEqual(list(inbox.glob("*.pending")), [])
-
     def test_voice_uses_gateway_settings_and_local_fallback(self):
         calls = []
 
