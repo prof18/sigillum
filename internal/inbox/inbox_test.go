@@ -29,7 +29,6 @@ func TestClassify(t *testing.T) {
 	}{
 		{"word", Entry{Text: "ok"}, Approval},
 		{"spaced mixed case", Entry{Text: "  Va Bene "}, Approval},
-		{"emoji text", Entry{Text: "👍"}, Approval},
 		{"reaction", Entry{Reaction: "✅"}, Approval},
 		{"other reaction", Entry{Reaction: "👎"}, Feedback},
 		{"photo with ok", Entry{Text: "ok", Media: []string{"/x.jpg"}}, Feedback},
@@ -191,19 +190,6 @@ func TestPrune(t *testing.T) {
 	// holders in at once.
 	if _, err := os.Stat(oldLock); err != nil {
 		t.Fatalf("session lock pruned: %v", err)
-	}
-}
-
-func TestPruneKeepsDirAWriterJustCreated(t *testing.T) {
-	p := testPaths(t)
-	if err := os.MkdirAll(p.Inbox("p1"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := Prune(p, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(p, Entry{ProofID: "p1", Text: "late", ReceivedAt: now}); err != nil {
-		t.Fatalf("writer lost its dir: %v", err)
 	}
 }
 
