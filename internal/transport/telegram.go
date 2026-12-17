@@ -105,6 +105,9 @@ func (t *Telegram) sendOne(ctx context.Context, threadID string, f media.File, c
 	case media.KindVideo:
 		method, field = "sendVideo", "video"
 		fields["supports_streaming"] = "true"
+		// Telegram shows a large video as a square when the size is missing.
+		fields["width"] = strconv.Itoa(f.Width)
+		fields["height"] = strconv.Itoa(f.Height)
 	case media.KindDocument:
 		method, field = "sendDocument", "document"
 	case media.KindPhoto:
@@ -130,6 +133,8 @@ func (t *Telegram) sendAlbum(ctx context.Context, threadID string, files []media
 		Type    string `json:"type"`
 		Media   string `json:"media"`
 		Caption string `json:"caption,omitempty"`
+		Width   int    `json:"width,omitempty"`
+		Height  int    `json:"height,omitempty"`
 	}
 	items := make([]item, len(files))
 	attach := map[string]string{}
@@ -139,7 +144,7 @@ func (t *Telegram) sendAlbum(ctx context.Context, threadID string, files []media
 		if f.Kind == media.KindVideo {
 			kind = "video"
 		}
-		items[i] = item{Type: kind, Media: "attach://" + name}
+		items[i] = item{Type: kind, Media: "attach://" + name, Width: f.Width, Height: f.Height}
 		attach[name] = f.Path
 	}
 	items[0].Caption = caption

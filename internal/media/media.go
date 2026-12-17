@@ -4,6 +4,7 @@ package media
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -42,6 +43,8 @@ const (
 type File struct {
 	Path string
 	Kind Kind
+	// Width and Height are the displayed size of a video, 0 for images.
+	Width, Height int
 }
 
 var errNoFFmpeg = errors.New("ffmpeg is required: brew install ffmpeg")
@@ -106,15 +109,39 @@ func prepare(ctx context.Context, r execx.Runner, outDir, path string) (File, er
 }
 
 func checkVideo(ctx context.Context, r execx.Runner, path string) (File, error) {
-	out, stderr, err := r.Run(ctx, nil, "", "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path)
+	out, stderr, err := r.Run(ctx, nil, "", "ffprobe", "-v", "error", "-select_streams", "v:0",
+		"-show_entries", "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", path)
 	if err != nil {
 		return File{}, toolError(err, stderr)
 	}
+	var probe struct {
+		Streams []struct {
+			Width, Height int
+			SideData      []struct {
+				Rotation float64
+			} `json:"side_data_list"`
+		}
+		Format struct{ Duration string }
+	}
+	if err := json.Unmarshal(out, &probe); err != nil {
+		return File{}, fmt.Errorf("cannot read ffprobe output: %w", err)
+	}
 	// Any length is fine; a duration ffprobe cannot read means a broken file.
-	if _, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64); err != nil {
+	if _, err := strconv.ParseFloat(probe.Format.Duration, 64); err != nil {
 		return File{}, fmt.Errorf("cannot read video duration: %w", err)
 	}
-	return File{Path: path, Kind: KindVideo}, nil
+	if len(probe.Streams) == 0 || probe.Streams[0].Width <= 0 || probe.Streams[0].Height <= 0 {
+		return File{}, errors.New("cannot read video size")
+	}
+	stream := probe.Streams[0]
+	width, height := stream.Width, stream.Height
+	for _, d := range stream.SideData {
+		// The stored size is the one before the player applies the rotation.
+		if int(d.Rotation)%180 != 0 {
+			width, height = height, width
+		}
+	}
+	return File{Path: path, Kind: KindVideo, Width: width, Height: height}, nil
 }
 
 // imageKind returns KindDocument for images Telegram would reject as photos.

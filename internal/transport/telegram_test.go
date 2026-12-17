@@ -114,10 +114,13 @@ func TestSinglePhotoAndVideo(t *testing.T) {
 	if c.Method != "sendPhoto" || c.Fields["caption"] != "cap" || c.Fields["message_thread_id"] != "42" || len(c.Files) != 1 {
 		t.Fatalf("call = %+v", c)
 	}
-	if _, err := tg.Send(t.Context(), "42", []media.File{mediaFile(t, "c.mp4", media.KindVideo)}, "cap"); err != nil {
+	clip := mediaFile(t, "c.mp4", media.KindVideo)
+	clip.Width, clip.Height = 1440, 3040
+	if _, err := tg.Send(t.Context(), "42", []media.File{clip}, "cap"); err != nil {
 		t.Fatal(err)
 	}
-	if c := api.calls[1]; c.Method != "sendVideo" || c.Fields["supports_streaming"] != "true" {
+	if c := api.calls[1]; c.Method != "sendVideo" || c.Fields["supports_streaming"] != "true" ||
+		c.Fields["width"] != "1440" || c.Fields["height"] != "3040" {
 		t.Fatalf("call = %+v", c)
 	}
 }
@@ -125,18 +128,21 @@ func TestSinglePhotoAndVideo(t *testing.T) {
 func TestAlbumCaptionOnFirstItem(t *testing.T) {
 	api := &fakeAPI{}
 	tg := newTelegram(t, api)
-	files := []media.File{mediaFile(t, "a.png", media.KindPhoto), mediaFile(t, "c.mp4", media.KindVideo)}
+	clip := mediaFile(t, "c.mp4", media.KindVideo)
+	clip.Width, clip.Height = 1440, 3040
+	files := []media.File{mediaFile(t, "a.png", media.KindPhoto), clip}
 	res, err := tg.Send(t.Context(), "42", files, "cap")
 	if err != nil || len(res.MessageIDs) != 2 {
 		t.Fatalf("res = %+v, err = %v", res, err)
 	}
 	c := api.calls[0]
-	var items []map[string]string
+	var items []map[string]any
 	if err := json.Unmarshal([]byte(c.Fields["media"]), &items); err != nil {
 		t.Fatal(err)
 	}
-	if c.Method != "sendMediaGroup" || len(items) != 2 || items[0]["caption"] != "cap" || items[1]["caption"] != "" ||
-		items[0]["type"] != "photo" || items[1]["type"] != "video" || items[0]["media"] != "attach://file0" {
+	if c.Method != "sendMediaGroup" || len(items) != 2 || items[0]["caption"] != "cap" || items[1]["caption"] != nil ||
+		items[0]["type"] != "photo" || items[1]["type"] != "video" || items[0]["media"] != "attach://file0" ||
+		items[0]["width"] != nil || items[1]["width"] != 1440.0 || items[1]["height"] != 3040.0 {
 		t.Fatalf("call = %+v items = %+v", c, items)
 	}
 }

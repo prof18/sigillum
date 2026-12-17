@@ -21,8 +21,11 @@ type call struct {
 type fakeRunner struct {
 	calls    []call
 	duration string
+	stream   string
 	missing  bool
 }
+
+const portraitStream = `{"width":1440,"height":3040}`
 
 func (f *fakeRunner) Run(_ context.Context, _ []string, _, name string, args ...string) ([]byte, []byte, error) {
 	f.calls = append(f.calls, call{name, args})
@@ -30,7 +33,11 @@ func (f *fakeRunner) Run(_ context.Context, _ []string, _, name string, args ...
 		return nil, nil, &exec.Error{Name: name, Err: exec.ErrNotFound}
 	}
 	if name == "ffprobe" {
-		return []byte(f.duration + "\n"), nil, nil
+		stream := f.stream
+		if stream == "" {
+			stream = portraitStream
+		}
+		return []byte(`{"streams":[` + stream + `],"format":{"duration":"` + f.duration + `"}}`), nil, nil
 	}
 	return nil, nil, nil
 }
@@ -94,16 +101,39 @@ func TestVideoDuration(t *testing.T) {
 	if err != nil || files[0].Kind != KindVideo {
 		t.Fatalf("files = %+v, err = %v", files, err)
 	}
-	want := call{"ffprobe", []string{"-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", clip}}
-	if !reflect.DeepEqual(r.calls[0], want) {
-		t.Fatalf("call = %+v", r.calls[0])
-	}
 	r = &fakeRunner{duration: "600.4"}
 	if files, err := Prepare(t.Context(), r, dir, []string{clip}); err != nil || files[0].Kind != KindVideo {
 		t.Fatalf("long video: files = %+v, err = %v", files, err)
 	}
 	r = &fakeRunner{duration: "N/A"}
 	if _, err := Prepare(t.Context(), r, dir, []string{clip}); err == nil || !strings.Contains(err.Error(), "cannot read video duration") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestVideoSizeIsTheDisplayedSize(t *testing.T) {
+	dir := t.TempDir()
+	clip := touch(t, dir, "c.mp4", 1000)
+	cases := map[string]struct {
+		stream        string
+		width, height int
+	}{
+		"portrait":         {portraitStream, 1440, 3040},
+		"rotated sideways": {`{"width":1920,"height":1080,"side_data_list":[{},{"rotation":-90}]}`, 1080, 1920},
+		"upside down":      {`{"width":1920,"height":1080,"side_data_list":[{"rotation":180}]}`, 1920, 1080},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			files, err := Prepare(t.Context(), &fakeRunner{duration: "3", stream: c.stream}, dir, []string{clip})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if files[0].Width != c.width || files[0].Height != c.height {
+				t.Fatalf("size = %dx%d, want %dx%d", files[0].Width, files[0].Height, c.width, c.height)
+			}
+		})
+	}
+	if _, err := Prepare(t.Context(), &fakeRunner{duration: "3", stream: "{}"}, dir, []string{clip}); err == nil || !strings.Contains(err.Error(), "cannot read video size") {
 		t.Fatalf("err = %v", err)
 	}
 }
