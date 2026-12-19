@@ -43,6 +43,7 @@ func TestNewPicksBackend(t *testing.T) {
 		{Backend: config.BackendHermes, Hermes: config.Hermes{ChatID: "1", TokenFile: tok}},
 		{Backend: config.BackendTelegram, Telegram: config.Telegram{ChatID: "1", TokenEnv: "SIGILLUM_TELEGRAM_TOKEN"}},
 		{Backend: config.BackendExec, Exec: config.Exec{Command: []string{"x"}}},
+		{Backend: config.BackendPlannotator, Plannotator: config.Plannotator{Bin: "plannotator"}},
 	}
 	for _, cfg := range cases {
 		s, err := New(cfg, "p", Deps{Getenv: env})

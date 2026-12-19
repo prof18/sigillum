@@ -133,7 +133,8 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Backend == config.BackendLocal {
+	viaInbox := cfg.Backend == config.BackendPlannotator
+	if cfg.Backend == config.BackendLocal || viaInbox {
 		// Not filepath.Abs: cleaning link/../a.png can name another file than
 		// the one Prepare checked.
 		wd, err := os.Getwd()
@@ -146,12 +147,12 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 			}
 		}
 	}
-	sender, err := d.newSender(cfg, info.Name)
+	sender, err := d.newSender(cfg, info.Name, info.MainRoot)
 	if err != nil {
 		return err
 	}
 	var thread string
-	if cfg.Backend != config.BackendLocal {
+	if cfg.Backend != config.BackendLocal && !viaInbox {
 		if thread, err = resolveTopic(cmd, d, sender, info.Name); err != nil {
 			return err
 		}
@@ -174,6 +175,9 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	}
 	res, sendErr := sender.Send(ctx, thread, files, text)
 	rec.MessageIDs = res.MessageIDs
+	if res.ThreadID != "" {
+		rec.ThreadID = res.ThreadID
+	}
 	rec.SentAt = d.Now()
 	if sendErr != nil && len(res.MessageIDs) == 0 {
 		logfile.Event(d.Paths.Log(), d.Now(), "send-failed", "project", info.Name, "error", sendErr.Error())
@@ -199,9 +203,19 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 		}
 		return printShowInChat(d.Stdout, rec)
 	}
-	_, err = fmt.Fprintf(d.Stdout, "sent %s to %s\n", rec.ID, info.Name)
+	if _, err := fmt.Fprintf(d.Stdout, "sent %s to %s\n", rec.ID, info.Name); err != nil {
+		return err
+	}
+	if viaInbox {
+		// Plannotator hands the person's answer to this agent session.
+		_, err = fmt.Fprintf(d.Stdout, "%s\nthread %s\n", replyInInbox, rec.ThreadID)
+	}
 	return err
 }
+
+// replyInInbox tells the agent that the reply to a plannotator proof comes
+// from Plannotator, not from `sigillum wait`.
+const replyInInbox = "REPLY_IN_INBOX"
 
 // resolveTopic returns the project's thread id, creating the topic once. The
 // lock keeps two first sends from creating two topics.
@@ -234,11 +248,13 @@ func chatID(cfg config.Config) string {
 	}
 }
 
-func (d Deps) newSender(cfg config.Config, projectName string) (transport.Sender, error) {
+// newSender builds the backend's sender; root is the main repository root,
+// or "" when none is at hand.
+func (d Deps) newSender(cfg config.Config, projectName, root string) (transport.Sender, error) {
 	if d.NewSender != nil {
 		return d.NewSender(cfg, projectName)
 	}
-	return transport.New(cfg, projectName, transport.Deps{Runner: d.Runner, HTTP: d.HTTP, Getenv: d.getenv})
+	return transport.New(cfg, projectName, transport.Deps{Runner: d.Runner, HTTP: d.HTTP, Getenv: d.getenv, ProjectPath: root})
 }
 
 func (d Deps) getenv(key string) string {

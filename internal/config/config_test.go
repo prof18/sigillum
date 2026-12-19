@@ -173,6 +173,19 @@ func TestHermesBinDefault(t *testing.T) {
 	}
 }
 
+func TestPlannotatorBinDefault(t *testing.T) {
+	cfg, err := Load(pathsWith(t, "backend = \"plannotator\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Plannotator.Bin != "plannotator" {
+		t.Errorf("Plannotator.Bin = %q", cfg.Plannotator.Bin)
+	}
+}
+
 func TestParseErrorIsReturned(t *testing.T) {
 	if _, err := Load(pathsWith(t, "backend = \n")); err == nil {
 		t.Fatal("want parse error")

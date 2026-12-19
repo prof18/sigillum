@@ -20,7 +20,7 @@ const ResolvedInChatReaction = "👌"
 // ackReplies reacts to each written reply so the user can see it reached the
 // agent. It is best effort: a failure is logged and never blocks the agent.
 func ackReplies(ctx context.Context, d Deps, cfg config.Config, project string, entries []inbox.Entry) {
-	sender, err := d.newSender(cfg, project)
+	sender, err := d.newSender(cfg, project, "")
 	if err != nil {
 		logfile.Event(d.Paths.Log(), d.Now(), "ack-failed", "project", project, "error", err.Error())
 		return
@@ -44,7 +44,7 @@ func reactToProof(ctx context.Context, d Deps, cfg config.Config, rec proof.Reco
 	if len(rec.MessageIDs) == 0 {
 		return
 	}
-	sender, err := d.newSender(cfg, rec.Project)
+	sender, err := d.newSender(cfg, rec.Project, rec.RepoRoot)
 	if err != nil {
 		logfile.Event(d.Paths.Log(), d.Now(), "react-failed", "proof", rec.ID, "error", err.Error())
 		return

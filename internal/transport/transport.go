@@ -20,6 +20,8 @@ const DefaultBaseURL = "https://api.telegram.org"
 // Result lists the messages that were posted.
 type Result struct {
 	MessageIDs []string
+	// ThreadID is the Inbox thread the proof opened (plannotator backend).
+	ThreadID string
 }
 
 // Sender posts proof. Send returns the ids already posted even when it fails.
@@ -42,9 +44,13 @@ type Deps struct {
 	HTTP    *http.Client
 	Getenv  func(string) string
 	BaseURL string
+	// ProjectPath is the main repository root, used by the plannotator
+	// backend to file every worktree's proof under one Inbox project.
+	ProjectPath string
 }
 
-// New picks the sender for cfg.Backend. project is used by the exec backend.
+// New picks the sender for cfg.Backend. project is used by the exec and
+// plannotator backends.
 func New(cfg config.Config, project string, d Deps) (Sender, error) {
 	base := d.BaseURL
 	if base == "" {
@@ -76,6 +82,8 @@ func New(cfg config.Config, project string, d Deps) (Sender, error) {
 		return &Telegram{BaseURL: base, Token: token, ChatID: cfg.Telegram.ChatID, HTTP: d.HTTP}, nil
 	case config.BackendExec:
 		return &Exec{Command: cfg.Exec.Command, Project: project, Runner: d.Runner}, nil
+	case config.BackendPlannotator:
+		return &Plannotator{Bin: cfg.Plannotator.Bin, Project: project, ProjectPath: d.ProjectPath, Runner: d.Runner}, nil
 	default:
 		return nil, fmt.Errorf("unknown backend %q", cfg.Backend)
 	}

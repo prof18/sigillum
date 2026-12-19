@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +29,7 @@ type fakeSender struct {
 	captions  []string
 	threads   []string
 	ids       []string
+	thread    string
 	err       error
 	onSend    func()
 	reactions []string
@@ -54,7 +56,7 @@ func (f *fakeSender) Send(_ context.Context, thread string, files []media.File, 
 	f.sent = append(f.sent, files)
 	f.captions = append(f.captions, caption)
 	f.threads = append(f.threads, thread)
-	return transport.Result{MessageIDs: f.ids}, f.err
+	return transport.Result{MessageIDs: f.ids, ThreadID: f.thread}, f.err
 }
 
 func gitInit(t *testing.T) string {
@@ -232,6 +234,36 @@ func TestSendLocalWithoutConfig(t *testing.T) {
 	}
 	if _, err := os.Stat(d.Paths.Config); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("config stat = %v, want not exist", err)
+	}
+}
+
+func TestSendPlannotator(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"msg_1"}, thread: "thr_1"}
+	d := sendDeps(t, "backend = \"plannotator\"\n[topics]\nmyapp = \"401\"\n", s)
+	shot := reviewed(t, d, capturedPNG(t, d))
+	t.Chdir(d.Paths.Captures())
+	code := Execute(d, []string{"send", filepath.Base(shot), "--summary", "new picker", "--agent", "claude", "--platforms", "desktop", "--dir", repo})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if got := s.sent[0][0].Path; !filepath.IsAbs(got) {
+		t.Errorf("sender got %q, want an absolute path", got)
+	}
+	if s.threads[0] != "" || s.topics.Load() != 0 {
+		t.Errorf("thread = %q, topics created = %d: the Inbox has no topics", s.threads[0], s.topics.Load())
+	}
+	recs, _ := proof.List(d.Paths)
+	if len(recs) != 1 {
+		t.Fatalf("proofs = %d", len(recs))
+	}
+	r := recs[0]
+	if r.Backend != "plannotator" || r.ThreadID != "thr_1" || !reflect.DeepEqual(r.MessageIDs, []string{"msg_1"}) {
+		t.Fatalf("record = %+v", r)
+	}
+	out := d.Stdout.(interface{ String() string }).String()
+	if want := "sent " + r.ID + " to myapp\nREPLY_IN_INBOX\nthread thr_1\n"; !strings.HasSuffix(out, want) {
+		t.Fatalf("stdout = %q, want it to end with %q", out, want)
 	}
 }
 

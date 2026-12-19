@@ -19,6 +19,9 @@ const (
 	BackendHermes   = "hermes"
 	BackendTelegram = "telegram"
 	BackendExec     = "exec"
+	// BackendPlannotator posts proof to the Plannotator Inbox, which hands
+	// the person's answer to the agent session that sent it.
+	BackendPlannotator = "plannotator"
 )
 
 // DefaultWait is how long `sigillum wait` waits when wait_timeout is unset.
@@ -62,6 +65,7 @@ type Config struct {
 	Telegram         Telegram          `toml:"telegram"`
 	Exec             Exec              `toml:"exec"`
 	Local            Local             `toml:"local"`
+	Plannotator      Plannotator       `toml:"plannotator"`
 	Topics           map[string]string `toml:"topics"`
 
 	// Exists reports whether the config file was found.
@@ -124,6 +128,11 @@ type Local struct {
 	Open bool `toml:"open"`
 }
 
+// Plannotator configures the plannotator backend.
+type Plannotator struct {
+	Bin string `toml:"bin"`
+}
+
 // Load reads the config file, or returns defaults when it does not exist. It
 // never validates: only commands that talk to a backend call Validate.
 func Load(p paths.Paths) (Config, error) {
@@ -144,6 +153,9 @@ func Load(p paths.Paths) (Config, error) {
 	}
 	if cfg.Hermes.Bin == "" {
 		cfg.Hermes.Bin = "hermes"
+	}
+	if cfg.Plannotator.Bin == "" {
+		cfg.Plannotator.Bin = "plannotator"
 	}
 	if cfg.Telegram.TokenEnv == "" {
 		cfg.Telegram.TokenEnv = "SIGILLUM_TELEGRAM_TOKEN"
@@ -176,8 +188,9 @@ func (c Config) Validate() error {
 		if len(c.Exec.Command) == 0 {
 			return errors.New("config: exec.command is required for backend \"exec\"")
 		}
+	case BackendPlannotator:
 	default:
-		return fmt.Errorf("config: backend must be local, hermes, telegram or exec, got %q", c.Backend)
+		return fmt.Errorf("config: backend must be local, hermes, telegram, exec or plannotator, got %q", c.Backend)
 	}
 	if c.HasReplyChannel() && len(c.AllowedUserIDs) == 0 {
 		return errors.New("config: allowed_user_ids must list your Telegram user id, or every reply is dropped")
