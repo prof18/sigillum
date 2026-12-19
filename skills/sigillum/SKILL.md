@@ -1,16 +1,17 @@
 ---
 name: sigillum
-description: Show the user visual proof of user-visible changes, in the chat or on their phone, and read their feedback. Use when finishing a task that changed files, when a sigillum hook asks for proof, and at the start of work in a repository to read pending feedback.
+description: Show the user visual proof of user-visible changes, in the chat, on their phone or in the Plannotator Inbox, and read their feedback. Use when finishing a task that changed files, when a sigillum hook asks for proof, and at the start of work in a repository to read pending feedback.
 ---
 
 # sigillum
 
-When a task changes something a user of the app can see, show the user the real running app: a screenshot or a short recording. Depending on the setup, the proof goes to the project's Telegram topic and their reply comes back to you, or you show it in this chat and their next message is the answer.
+When a task changes something a user of the app can see, show the user the real running app: a screenshot or a short recording. Depending on the setup, the proof goes to the project's Telegram topic or to the Plannotator Inbox and their reply comes back to you, or you show it in this chat and their next message is the answer.
 
 ## 1. Start of work
 
 - Run `sigillum inbox` in the repository.
 - Treat unread feedback as instructions from the user for this repository.
+- When sigillum's config (`~/.config/sigillum/config.toml`) has `backend = "plannotator"`, check for answers no session received: run `plannotator inbox call read_thread '{"asked_by":"anyone","project_path":"<main checkout of this repository>"}'` (without `project_path` it lists the folder the session started in); for each row with `unread: true` whose subject starts with this repository's name and `: `, run `plannotator inbox call read_thread '{"thread_id":"<id>"}'` and act on the user's newest message as section 8 says for `REPLY_IN_INBOX`.
 
 ## 2. Visible or not
 
@@ -60,18 +61,24 @@ Use the capture to check your own work before the user sees it.
 
 - Only after the review passed, run `sigillum send FILES --platforms <every affected platform, comma-separated> --summary "<what changed, one line>" --agent <claude|codex|pi> --session <id> --built-at <time the build finished>`.
 - If `send` prints `SHOW_IN_CHAT`, the proof stays on this Mac: skip the wait and do what section 8 says for `SHOW_IN_CHAT`.
+- If `send` prints `REPLY_IN_INBOX`, skip the wait and do what section 8 says for `REPLY_IN_INBOX`.
 - `send` refuses when a platform in `--platforms` has no capture. It knows the platform of files from `sigillum capture` and `sigillum record`; label any other file as `<platform>=<file>` (for example `desktop=/path/shot.png` with `--external`).
 - Take `--agent` and `--session` from the hook message when you have one.
 
 ## 8. Wait
 
-- Run `sigillum wait` right after every send that did not print `SHOW_IN_CHAT`. Do not finish the task before the wait returns.
+- Run `sigillum wait` right after every send that printed neither `SHOW_IN_CHAT` nor `REPLY_IN_INBOX`. Do not finish the task before the wait returns.
 - In Claude Code, run `sigillum wait --background` as a background command with a timeout of 7200000 ms. In Codex and Pi, run `sigillum wait` in the foreground and give the shell tool a timeout of at least 31 minutes when you set one.
 - `APPROVED`: done.
 - `FEEDBACK`: apply it as the user's next instruction (open the listed media files to see annotations), then send new proof.
 - `NO_FEEDBACK` or `NO_REPLY_CHANNEL`: finish normally. A reply that comes later resumes your session with it.
 - `RESOLVED_IN_CHAT`: the user wrote to you in the chat, so the wait stopped. Their chat message is the answer; act on it. If you answer the proof in chat without that hook (for example after asking the user there), run `sigillum wait --cancel`.
 - `SHOW_IN_CHAT`: end your turn with a short recap: what changed (the summary), the project, branch and platforms from the caption, and every `file:` path in full, as a clickable link where the chat supports links. Ask the user to approve it or say what to change. Their next message is the answer: an approval means done, anything else is feedback to apply before sending new proof.
+- `REPLY_IN_INBOX`: the proof went to the Plannotator Inbox, in the thread named on the `thread` line that follows it in `send`'s output. Do not run `sigillum wait`. End your turn with one line saying the proof waits in the Inbox. Plannotator brings the user's answer into this session as a message that starts with `Plannotator Inbox:`; its `[Thread …]` or `[thread …]` line names the thread.
+- When that answer is in a proof thread: an Approve verdict (`I approved <file>.`), a 👍 or ✅ reaction (`The person reacted 👍 … Take it as a go.`), or a reply that is only an approval word (placet, ok, lgtm, va bene, perfetto) means done. Archive the thread with the Inbox tool's `resolve_message`, or with `plannotator inbox call resolve_message '{"message_id":"<thread id>"}'`.
+- Anything else (Send Feedback, which starts `I reviewed <file> and I am asking for changes`, annotations, marked-up images, video comments, other words) is feedback: apply it, then send new proof, which opens a new thread. Archive the old thread after the new send.
+- If the user answers the proof in this chat instead, act on it and archive the thread the same way.
+- If you resume work and no answer came, list the threads as section 1 says and act on unread threads whose subject starts with this repository's name and `: `. Runs that Plannotator cannot wake (`claude -p`, `codex exec`, a closed session) get the answer this way.
 
 ## 9. Skip
 

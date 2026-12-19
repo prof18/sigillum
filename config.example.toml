@@ -3,7 +3,8 @@
 
 # How proof is sent: "local" (the default: proof stays on this Mac and the
 # agent shows it in its chat), "hermes" (through an existing Hermes gateway),
-# "telegram" (your own bot) or "exec" (any command, send only).
+# "telegram" (your own bot), "exec" (any command, send only) or "plannotator"
+# (the Plannotator Inbox, which brings the answer to the agent).
 backend = "local"
 
 # Telegram user ids whose replies and reactions count. In a private chat with
@@ -61,6 +62,10 @@ chat_id = "111111111"
 [exec]
 # Run once per file; "{file}", "{caption}" and "{project}" are replaced in each argument.
 command = ["/path/to/script", "{file}", "{caption}", "{project}"]
+
+[plannotator]
+# The Plannotator CLI to run (plannotator inbox call send_message).
+bin = "plannotator"
 
 [wake]
 # When the user replies to a proof after the agent stopped waiting, sigillum

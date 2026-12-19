@@ -2,7 +2,7 @@
 
 ## What this is
 
-sigillum is a macOS Go CLI with a Swift desktop capture helper. It makes coding agents send screenshots or short recordings of user-visible changes to a per-project Telegram topic, and routes the user's replies back to the agent.
+sigillum is a macOS Go CLI with a Swift desktop capture helper. It makes coding agents send screenshots or short recordings of user-visible changes to a per-project Telegram topic, and routes the user's replies back to the agent. Proofs can also go to the Plannotator Inbox, which brings the answer to the agent itself.
 
 ## Gate
 
@@ -30,6 +30,7 @@ sigillum is a macOS Go CLI with a Swift desktop capture helper. It makes coding 
 
 - Replies live in `STATE_DIR/inbox/<proof-id>/<received-at-nanos>.json` (the format is `inbox.Entry`). Writers (the Hermes plugin, the telegram listener) store raw content only, write `.tmp` and rename; readers classify approval vs feedback with `inbox.Classify`.
 - After storing a reply, writers start `sigillum wake <proof-id>` detached. It waits until the replies are quiet and, when no `sigillum wait` holds `STATE_DIR/waits/<proof-id>.lock`, resumes the agent session that sent the proof with them.
+- The plannotator backend stores no replies: Plannotator brings the person's answer to the agent session that sent the proof.
 
 ## Package map
 
@@ -45,7 +46,7 @@ internal/project/    repo root, name, branch, sha, dirty; Telegram topic names
 internal/media/      file checks against Telegram limits, mov conversion
 internal/caption/    the four-line proof caption
 internal/proof/      proof ids and records
-internal/transport/  Sender: Bot API (hermes and telegram backends), exec and local
+internal/transport/  Sender: Bot API (hermes and telegram backends), plannotator, exec and local
 internal/capture/    screenshots and recordings: ios, android, web, desktop (helper app), detached recorder
 helper/              SwiftPM package for SigillumCapture.app (ScreenCaptureKit)
 internal/memory/     per-repo memory of the captures that worked

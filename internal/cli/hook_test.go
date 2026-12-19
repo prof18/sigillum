@@ -372,6 +372,21 @@ func TestStopAsksOnceForTheSkippedWait(t *testing.T) {
 }
 
 func TestStopDoesNotAskForTheWaitOfALocalProof(t *testing.T) {
+	if stopAsksForWaitOfProofSentBy(t, config.BackendLocal) {
+		t.Fatal("asked for the wait of a local proof")
+	}
+}
+
+func TestStopDoesNotAskForTheWaitOfAPlannotatorProof(t *testing.T) {
+	if stopAsksForWaitOfProofSentBy(t, config.BackendPlannotator) {
+		t.Fatal("asked for the wait of a plannotator proof: Plannotator delivers its reply")
+	}
+}
+
+// stopAsksForWaitOfProofSentBy sends a proof under a hermes config, records it
+// as sent through backend, and reports whether the stop hook then blocks.
+func stopAsksForWaitOfProofSentBy(t *testing.T, backend string) bool {
+	t.Helper()
 	repo := gitInit(t)
 	d := hookDeps(t, hermesConfig)
 	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
@@ -385,13 +400,11 @@ func TestStopDoesNotAskForTheWaitOfALocalProof(t *testing.T) {
 		t.Fatalf("List = %v, %v", recs, err)
 	}
 	rec := recs[0]
-	rec.Backend = config.BackendLocal
+	rec.Backend = backend
 	if err := proof.Save(d.Paths, rec); err != nil {
 		t.Fatal(err)
 	}
-	if blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) {
-		t.Fatal("asked for the wait of a local proof")
-	}
+	return blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...))
 }
 
 func TestStopDoesNotAskForTheWaitAfterASwitchToLocal(t *testing.T) {

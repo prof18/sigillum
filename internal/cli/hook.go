@@ -189,7 +189,7 @@ func unwaitedProof(d Deps, agent, sessionID string) string {
 		if r.Agent != agent || r.SessionID != sessionID {
 			continue
 		}
-		if r.Backend == config.BackendLocal {
+		if r.Backend == config.BackendLocal || r.Backend == config.BackendPlannotator {
 			return ""
 		}
 		if d.Now().Sub(r.SentAt) > config.MaxBackgroundWait {

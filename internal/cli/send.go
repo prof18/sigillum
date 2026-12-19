@@ -25,7 +25,7 @@ func newSend(d Deps) *cobra.Command {
 	var summary, agent, session, builtAt, dir, offscreen, external, projectName, platformList string
 	cmd := &cobra.Command{
 		Use:   "send [PLATFORM=]FILE...",
-		Short: "Send screenshots or recordings to the project's Telegram topic, or keep them for the agent's chat",
+		Short: "Send screenshots or recordings to the project's Telegram topic or the Plannotator Inbox, or keep them for the agent's chat",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if summary == "" {
 				return usageError{errors.New("--summary is required")}
@@ -216,6 +216,10 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 // replyInInbox tells the agent that the reply to a plannotator proof comes
 // from Plannotator, not from `sigillum wait`.
 const replyInInbox = "REPLY_IN_INBOX"
+
+// replyInInboxHint follows REPLY_IN_INBOX from `sigillum wait`, for agents
+// whose skill predates the plannotator backend.
+const replyInInboxHint = "The proof waits in the Plannotator Inbox: end your turn and act on its answer when it arrives."
 
 // resolveTopic returns the project's thread id, creating the topic once. The
 // lock keeps two first sends from creating two topics.

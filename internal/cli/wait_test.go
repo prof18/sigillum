@@ -174,6 +174,21 @@ func TestWaitLocalProof(t *testing.T) {
 	}
 }
 
+func TestWaitPlannotatorProof(t *testing.T) {
+	// A plannotator proof sent before the config switched back to hermes.
+	d, clock, repo := waitDeps(t, hermesConfig)
+	if err := proof.Save(d.Paths, proof.Record{ID: "20261026T101500Z-a1b2c3", Project: "myapp", RepoRoot: repo, Summary: "new picker", SentAt: clock.now, Backend: "plannotator", ThreadID: "thr_1"}); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runOut(t, d, "wait", "20261026T101500Z-a1b2c3")
+	if code != ExitOK || !strings.HasPrefix(out, "REPLY_IN_INBOX\n") {
+		t.Fatalf("exit = %d, out = %q", code, out)
+	}
+	if len(clock.slept) != 0 {
+		t.Fatalf("slept = %v: wait polled for a reply Plannotator delivers", clock.slept)
+	}
+}
+
 func TestWaitLocalProofIgnoresWaitSettings(t *testing.T) {
 	d, clock, repo := waitDeps(t, "wait_timeout = \"soon\"\n"+hermesConfig)
 	saveLocalProof(t, d, repo, clock.now)

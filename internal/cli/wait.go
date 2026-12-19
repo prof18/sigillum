@@ -35,7 +35,7 @@ func newWait(d Deps) *cobra.Command {
 	var background, cancel bool
 	cmd := &cobra.Command{
 		Use:   "wait [PROOF_ID]",
-		Short: "Wait for the user's reply to a proof and print APPROVED, FEEDBACK, NO_FEEDBACK, RESOLVED_IN_CHAT or SHOW_IN_CHAT",
+		Short: "Wait for the user's reply to a proof and print APPROVED, FEEDBACK, NO_FEEDBACK, RESOLVED_IN_CHAT, SHOW_IN_CHAT or REPLY_IN_INBOX",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(d.Paths)
@@ -66,6 +66,10 @@ func newWait(d Deps) *cobra.Command {
 			}
 			if rec.Backend == config.BackendLocal {
 				return printShowInChat(d.Stdout, rec)
+			}
+			if rec.Backend == config.BackendPlannotator {
+				_, err := fmt.Fprintf(d.Stdout, "%s\n%s\n", replyInInbox, replyInInboxHint)
+				return err
 			}
 			switch {
 			case cmd.Flags().Changed("timeout"):

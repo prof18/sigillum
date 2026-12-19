@@ -2,7 +2,7 @@
 
 sigillum makes coding agents (Claude Code, Codex and Pi) show visual proof of what they built. When a task changes something a user can see, the agent captures the real running app as a screenshot or a short mp4. It checks the capture itself, then shows it to you.
 
-By default, the agent shows the proof in its chat, and your next message is the answer. To review from your phone instead, connect a Telegram bot: each project gets its own topic. There you approve with a word or a 👍 reaction, or you reply with text, an annotated photo or a voice note. sigillum routes the reply back to the agent session that sent the proof.
+By default, the agent shows the proof in its chat, and your next message is the answer. To review from your phone instead, connect a Telegram bot: each project gets its own topic. There you approve with a word or a 👍 reaction, or you reply with text, an annotated photo or a voice note. sigillum routes the reply back to the agent session that sent the proof. If you use the [Plannotator](https://github.com/backnotprop/plannotator) Inbox, proof can wait for you there instead, next to every other question your agents ask.
 
 sigillum is still in early development, and it runs only on macOS.
 
@@ -20,6 +20,8 @@ To review proof on your phone, do the steps above first, then:
 1. Create a Telegram bot and find your chat id and user id (see [Set up Telegram](#set-up-telegram)).
 2. Copy [`config.example.toml`](config.example.toml) to `~/.config/sigillum/config.toml`, set `backend = "hermes"` or `backend = "telegram"` in the copy, then fill in your ids (see [Configuration](#configuration)). The example sets `backend = "local"`, so a copy that keeps that line still shows proof in the chat.
 3. If you use the hermes backend, run `sigillum install hermes` and restart the Hermes gateway (see [hermes backend](#hermes-backend)). If you use the telegram backend, run `sigillum install listener`, then run the `launchctl bootstrap` line it prints (see [telegram backend](#telegram-backend)).
+
+To review proof in the Plannotator Inbox, set `backend = "plannotator"` instead (see [plannotator backend](#plannotator-backend)).
 
 From then on, the agent hooks ask for proof whenever an agent finishes a task that changed files.
 
@@ -116,6 +118,17 @@ launchd does not see your shell's environment. The listener therefore needs the 
 
 This backend runs a command of your choice once per file and passes the file, caption and project. It can only send. `sigillum wait` prints `NO_REPLY_CHANNEL`, and the agent finishes without waiting.
 
+### plannotator backend
+
+Use this backend to review proof in the [Plannotator](https://github.com/backnotprop/plannotator) Inbox.
+
+1. Install Plannotator 0.29.45 or later.
+2. Connect each agent to the Inbox, as `plannotator inbox --help` says: the Claude Code plugin, the Pi extension, or Codex through the stdio server.
+3. Turn the Inbox on once with `plannotator inbox --open`.
+4. Set `backend = "plannotator"` in the config.
+
+Each proof is a new Inbox thread, with the caption as the message and the screenshots and recordings attached below it. You approve with the Approve button, a 👍 or ✅ reaction, or an approval word; anything else, such as Send Feedback with a marked-up screenshot, is feedback. Plannotator brings your answer to the agent session that sent the proof, so `sigillum send` and `sigillum wait` print `REPLY_IN_INBOX`, the agent ends its turn instead of waiting, and no listener runs. `claude -p`, `codex exec` and sessions without the Plannotator integration are never woken: they read the thread later, as the skill says. The setting `[plannotator] bin` names the Plannotator CLI.
+
 ## Connect your agents
 
 ```sh
@@ -136,7 +149,7 @@ sigillum send "$shot" --summary "sigillum test"
 sigillum wait
 ```
 
-With the local backend, `sigillum send` prints `SHOW_IN_CHAT` with the path of the capture, and `sigillum wait` prints the same block at once. With the hermes and telegram backends, the photo arrives in a new topic named after the repository. Reply `ok` in the topic, and `sigillum wait` prints `APPROVED`.
+With the local backend, `sigillum send` prints `SHOW_IN_CHAT` with the path of the capture, and `sigillum wait` prints the same block at once. With the hermes and telegram backends, the photo arrives in a new topic named after the repository. Reply `ok` in the topic, and `sigillum wait` prints `APPROVED`. With the plannotator backend, `sigillum send` prints `REPLY_IN_INBOX`, and the answer arrives from the Inbox.
 
 ## How it works
 
@@ -156,6 +169,8 @@ agent finishes a task
                                      └─ reply after the wait ended? the open session wakes with it (sigillum hook rewake), or sigillum wake resumes a closed one
 ```
 
+With the plannotator backend, the proof becomes an Inbox thread instead, and Plannotator, not sigillum, brings your answer to the agent.
+
 When an agent tries to finish a task that changed files, the stop hook blocks it until it sends proof or skips. If the change is not visible (a refactor, tests or docs), the agent runs `sigillum skip "<reason>"`, and the hook lets it finish.
 
 In a repository with no user interface (a CLI, a library or a server), the agent runs `sigillum skip --no-ui "<reason>"` once. The hooks then stop asking in that repository. `sigillum ui on` turns them back on.
@@ -167,6 +182,8 @@ With the hermes and telegram backends, after the agent sends proof, it runs `sig
 You can also answer in the Claude Code chat while the background wait runs. The prompt hook (`sigillum hook prompt`) then stops the wait, which prints `RESOLVED_IN_CHAT`, and the proof gets a 👌 reaction in the topic.
 
 With the local backend, `send` prints `SHOW_IN_CHAT` instead, and the agent recaps the proof in its chat without a wait. Your next message is the answer.
+
+With the plannotator backend, `send` and `sigillum wait` print `REPLY_IN_INBOX`, and the agent ends its turn without a wait. Plannotator brings your answer into the session.
 
 ### Replies after the wait ended
 
@@ -217,8 +234,8 @@ Agents run most of these commands themselves. You run `install`, `uninstall`, `i
 - The `sigillum capture <ios|android|web|desktop>` command takes a screenshot. The `sigillum capture suggest` command prints the captures that worked before in this repository.
 - The `sigillum record` commands record a video. The agent starts the recording with `sigillum record start <platform>` and stops it with `sigillum record stop <platform>`, or it passes `--seconds` to stop after that many seconds. The video can have any length, but `sigillum send` refuses files over 50 MB, Telegram's upload limit, on every backend. On Android, sigillum joins several `screenrecord` segments, because that tool stops after three minutes.
 - The `sigillum review <files…>` command shows the agent its own capture before it sends it. The command lists screenshots and cuts recordings into frames under the captures directory. Then it prints what to check: the requested change, clipped text, padding, alignment and glitches.
-- The `sigillum send <files…> --summary "…"` command sends screenshots or recordings to the project's topic. With the local backend, it keeps the files and prints `SHOW_IN_CHAT` instead. The caption has four lines: the summary, project · branch · commit, the build time and agent, and the proof id. The rules for agents follow this list.
-- The `sigillum wait [PROOF_ID]` command waits for the reply to the latest proof. It prints `APPROVED`, a `FEEDBACK` block (text, transcripts and `media:` paths) or `NO_FEEDBACK`. For a proof kept by the local backend, it prints `SHOW_IN_CHAT`. With `--background`, it waits up to `background_wait_timeout`. With `--cancel`, it stops a running wait because the user answered in the agent's chat, and that wait prints `RESOLVED_IN_CHAT`.
+- The `sigillum send <files…> --summary "…"` command sends screenshots or recordings to the project's topic. With the local backend, it keeps the files and prints `SHOW_IN_CHAT` instead. With the plannotator backend, it prints `REPLY_IN_INBOX`, and the answer arrives from the Inbox. The caption has four lines: the summary, project · branch · commit, the build time and agent, and the proof id. The rules for agents follow this list.
+- The `sigillum wait [PROOF_ID]` command waits for the reply to the latest proof. It prints `APPROVED`, a `FEEDBACK` block (text, transcripts and `media:` paths) or `NO_FEEDBACK`. For a proof kept by the local backend, it prints `SHOW_IN_CHAT`; for a plannotator proof, `REPLY_IN_INBOX`. With `--background`, it waits up to `background_wait_timeout`. With `--cancel`, it stops a running wait because the user answered in the agent's chat, and that wait prints `RESOLVED_IN_CHAT`.
 - The `sigillum wake <PROOF_ID>` command resumes the agent session that sent a proof with the replies that no wait picked up. The reply writers start it, and it logs to `~/.local/state/sigillum/wake`. Details follow this list.
 - The `sigillum inbox` command prints the unread replies to every proof of this repository. With `--peek`, it keeps the replies unread.
 - The `sigillum skip "<reason>"` command marks the current changes as not visible to users. With `--no-ui`, it also marks the whole repository as having no user interface.
@@ -248,11 +265,17 @@ The wake command leaves the replies to the session's `sigillum hook rewake` when
 - If topics are not created, check that the bot has topics turned on (private chat) or that it is an admin that can manage topics (group).
 - If sigillum stopped posting to Telegram after an update, your config has no `backend` line, and the default is now `local`. Add `backend = "hermes"` or `backend = "telegram"`. Replies that arrived in the meantime are in `sigillum inbox`.
 - If replies never arrive with the telegram backend, check that `sigillum listen` runs and that no other client polls the same bot.
+- With the plannotator backend, `sigillum send` passes on Plannotator's error codes:
+  - `inbox_not_running`: run `plannotator inbox --open` once.
+  - `inbox_off`: the Inbox was turned off in that agent session; turn it back on there.
+  - `inbox_no_answer`: the Inbox did not answer within its timeout, and the message may already be there. Before sending again, run `plannotator inbox call read_thread '{"asked_by":"anyone","project_path":"<repository root>"}'` and look for a thread with the same subject.
+  - `session_ambiguous`: the agent's shell carries two agent identities; unset the variable the error names.
 
 ## Privacy
 
 - sigillum stores proof records, replies with their photos and voice notes, capture memory and a capped log under `~/.local/state/sigillum`. It deletes read replies after 30 days and keeps unread replies.
 - With the hermes and telegram backends, sigillum sends media and captions only to Telegram. With the exec backend, it sends them only to your command. sigillum also downloads the Telegram files attached to your replies. Nothing else leaves the machine.
+- With the plannotator backend, sigillum hands the captions and file paths to the Plannotator CLI on this Mac. The Inbox keeps a copy of every attached capture in Plannotator's data folder, and you can publish the Inbox window on your tailnet.
 - With the local backend, sigillum uploads nothing: the files stay on this Mac, and the agent gets only the caption and file paths for its recap. On every backend, the agent opens the capture to review it, so its model provider can see it.
 - sigillum reads bot tokens from the environment, the Keychain or a mode-600 file at the moment it needs them. It never writes or logs them.
 
