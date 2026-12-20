@@ -267,6 +267,34 @@ func TestSendPlannotator(t *testing.T) {
 	}
 }
 
+// A worker that already has an Inbox thread sends its proof there, not into a new one.
+func TestSendPlannotatorReplyTo(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"msg_2"}, thread: "msg_card"}
+	d := sendDeps(t, "backend = \"plannotator\"\n", s)
+	shot := reviewed(t, d, capturedPNG(t, d))
+	code := Execute(d, []string{"send", shot, "--summary", "new picker", "--agent", "claude", "--platforms", "desktop", "--dir", repo, "--reply-to", "msg_card"})
+	if code != ExitOK {
+		t.Fatalf("exit = %d, stderr = %v", code, d.Stderr)
+	}
+	if s.threads[0] != "msg_card" {
+		t.Fatalf("thread = %q, want the --reply-to thread msg_card", s.threads[0])
+	}
+}
+
+func TestSendReplyToNeedsPlannotator(t *testing.T) {
+	repo := gitInit(t)
+	s := &fakeSender{ids: []string{"1"}}
+	d := sendDeps(t, hermesConfig, s)
+	shot := pngFile(t)
+	if code := Execute(d, []string{"send", shot, "--summary", "new picker", "--dir", repo, "--reply-to", "msg_card"}); code != ExitUsage {
+		t.Fatalf("exit = %d, want ExitUsage: only the Inbox has threads to reply into", code)
+	}
+	if len(s.sent) != 0 {
+		t.Fatalf("sent %d proofs, want none", len(s.sent))
+	}
+}
+
 func TestSendMakesRelativePathsAbsolute(t *testing.T) {
 	repo := gitInit(t)
 	d := sendDeps(t, "", &fakeSender{})

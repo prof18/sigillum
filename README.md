@@ -255,6 +255,8 @@ When an agent runs `send` with `--agent`, the command checks the files:
 
 The `--project <name>` flag sends to the topic of that project instead of the repository's topic, and replies there come back to the sending session.
 
+With the plannotator backend, `--reply-to <thread id>` posts the proof as a reply in an existing Inbox thread (for example the thread where the agent sent its plan) instead of opening a new one.
+
 The wake command leaves the replies to the session's `sigillum hook rewake` when one is listening. If the session is a Claude Code background session that has finished its turn, wake stops it first and keeps its conversation. The resume then continues that session instead of starting a copy. Replies that reach an agent through `wait` or `wake` get a 👀 reaction, so you can see that the agent picked them up.
 
 ## Troubleshooting

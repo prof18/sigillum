@@ -22,7 +22,7 @@ import (
 )
 
 func newSend(d Deps) *cobra.Command {
-	var summary, agent, session, builtAt, dir, offscreen, external, projectName, platformList string
+	var summary, agent, session, builtAt, dir, offscreen, external, projectName, platformList, replyTo string
 	cmd := &cobra.Command{
 		Use:   "send [PLATFORM=]FILE...",
 		Short: "Send screenshots or recordings to the project's Telegram topic or the Plannotator Inbox, or keep them for the agent's chat",
@@ -69,7 +69,7 @@ func newSend(d Deps) *cobra.Command {
 			case external != "":
 				summary = "[captured by " + external + "] " + summary
 			}
-			return runSend(cmd, d, sendInput{files: files, platforms: platforms, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir, project: strings.TrimSpace(projectName)})
+			return runSend(cmd, d, sendInput{files: files, platforms: platforms, summary: summary, agent: agent, session: session, builtAt: builtAt, dir: dir, project: strings.TrimSpace(projectName), replyTo: strings.TrimSpace(replyTo)})
 		},
 	}
 	f := cmd.Flags()
@@ -81,6 +81,7 @@ func newSend(d Deps) *cobra.Command {
 	f.StringVar(&offscreen, "offscreen", "", "agents only: why the real app could not be captured; the caption says it is an offscreen render")
 	f.StringVar(&projectName, "project", "", "send to this project's topic instead of the repository's, so its replies reach this session")
 	f.StringVar(&platformList, "platforms", "", "comma-separated platforms this change affects; agents must pass it and send a capture of each (label a file as <platform>=<file> when needed)")
+	f.StringVar(&replyTo, "reply-to", "", "plannotator backend: post the proof as a reply in this Inbox thread (its id) instead of opening a new thread")
 	f.StringVar(&external, "external", "", "agents only: the tool that took a real capture of the running app; the caption says it was captured by that tool")
 	return cmd
 }
@@ -111,6 +112,7 @@ func requireCaptures(d Deps, files []string) error {
 type sendInput struct {
 	files, platforms                               []string
 	summary, agent, session, builtAt, dir, project string
+	replyTo                                        string
 }
 
 func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
@@ -121,6 +123,10 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	}
 	if err := cfg.Validate(); err != nil {
 		return err
+	}
+	viaInbox := cfg.Backend == config.BackendPlannotator
+	if in.replyTo != "" && !viaInbox {
+		return usageError{fmt.Errorf("--reply-to needs the plannotator backend, not %q", cfg.Backend)}
 	}
 	info, err := project.Resolve(ctx, d.Runner, in.dir)
 	if err != nil {
@@ -133,7 +139,6 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	if err != nil {
 		return err
 	}
-	viaInbox := cfg.Backend == config.BackendPlannotator
 	if cfg.Backend == config.BackendLocal || viaInbox {
 		// Not filepath.Abs: cleaning link/../a.png can name another file than
 		// the one Prepare checked.
@@ -151,7 +156,7 @@ func runSend(cmd *cobra.Command, d Deps, in sendInput) error {
 	if err != nil {
 		return err
 	}
-	var thread string
+	thread := in.replyTo
 	if cfg.Backend != config.BackendLocal && !viaInbox {
 		if thread, err = resolveTopic(cmd, d, sender, info.Name); err != nil {
 			return err

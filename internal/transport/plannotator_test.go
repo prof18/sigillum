@@ -81,6 +81,26 @@ func TestPlannotatorSend(t *testing.T) {
 	}
 }
 
+// A thread id makes the proof a reply in that thread, filed where the thread is.
+func TestPlannotatorSendRepliesIntoThread(t *testing.T) {
+	r := &inboxRunner{stdout: `{"message_id":"msg_2","thread_id":"msg_card"}`}
+	p := &Plannotator{Bin: "plannotator", Project: "myapp", ProjectPath: "/r", Runner: r}
+	res, err := p.Send(t.Context(), "msg_card", []media.File{{Path: "/r/a.png", Kind: media.KindPhoto}}, "New toggle\nsigillum 20261218T100000Z-a1b2c3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ThreadID != "msg_card" {
+		t.Fatalf("res = %+v", res)
+	}
+	got := r.sentJSON(t, 0)
+	if got["reply_to"] != "msg_card" {
+		t.Errorf("reply_to = %v, want msg_card", got["reply_to"])
+	}
+	if _, ok := got["project_path"]; ok {
+		t.Errorf("project_path = %v, want none: the reply belongs to the thread's project", got["project_path"])
+	}
+}
+
 func TestPlannotatorSubjectIsOneShortLine(t *testing.T) {
 	r := &inboxRunner{stdout: `{"message_id":"msg_1","thread_id":"thr_1"}`}
 	p := &Plannotator{Bin: "plannotator", Project: "myapp", ProjectPath: "/r", Runner: r}

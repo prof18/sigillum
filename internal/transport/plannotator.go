@@ -14,8 +14,8 @@ import (
 // maxSubjectRunes caps the caption line used in an Inbox thread's subject.
 const maxSubjectRunes = 100
 
-// Plannotator posts each proof as one new Plannotator Inbox thread. The
-// person answers in the Inbox, and Plannotator hands the answer to the agent
+// Plannotator posts each proof as one new Plannotator Inbox thread, or as a
+// reply in the thread Send is given. The person answers in the Inbox, and Plannotator hands the answer to the agent
 // session that sent the proof; sigillum never reads it.
 type Plannotator struct {
 	Bin, Project, ProjectPath string
@@ -27,7 +27,8 @@ type sendMessage struct {
 	Body           string   `json:"body"`
 	Attachments    []string `json:"attachments,omitempty"`
 	Approval       string   `json:"approval,omitempty"`
-	ProjectPath    string   `json:"project_path"`
+	ProjectPath    string   `json:"project_path,omitempty"`
+	ReplyTo        string   `json:"reply_to,omitempty"`
 	IdempotencyKey string   `json:"idempotency_key,omitempty"`
 }
 
@@ -40,13 +41,17 @@ type sendResult struct {
 func (*Plannotator) CreateTopic(context.Context, string) (string, error) { return "", nil }
 
 // Send implements Sender with one `inbox call send_message` whose JSON goes
-// as a single argument, never through a shell.
-func (p *Plannotator) Send(ctx context.Context, _ string, files []media.File, caption string) (Result, error) {
+// as a single argument, never through a shell. A non-empty threadID makes the
+// proof a reply in that thread, which keeps its own project.
+func (p *Plannotator) Send(ctx context.Context, threadID string, files []media.File, caption string) (Result, error) {
 	lines := strings.Split(caption, "\n")
 	msg := sendMessage{
 		Subject:     p.Project + ": " + firstRunes(lines[0], maxSubjectRunes),
 		Body:        strings.Join(lines, "  \n"), // Markdown hard breaks keep one line per caption line
 		ProjectPath: p.ProjectPath,
+	}
+	if threadID != "" {
+		msg.ReplyTo, msg.ProjectPath = threadID, ""
 	}
 	for _, f := range files {
 		msg.Attachments = append(msg.Attachments, f.Path)
