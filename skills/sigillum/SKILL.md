@@ -79,7 +79,7 @@ Use the capture to check your own work before the user sees it.
 - When that answer is in a thread the proof opened: an Approve verdict (`I approved <file>.`), a 👍 or ✅ reaction (`The person reacted 👍 … Take it as a go.`), or a reply that is only an approval word (placet, ok, lgtm, va bene, perfetto) means done. Archive the thread with the Inbox tool's `resolve_message`, or with `plannotator inbox call resolve_message '{"message_id":"<thread id>"}'`.
 - Anything else (Send Feedback, which starts `I reviewed <file> and I am asking for changes`, annotations, marked-up images, video comments, other words) is feedback: apply it, then send new proof, which opens a new thread. Archive the old thread after the new send.
 - When you sent the proof with `--reply-to`, the thread is yours, not the proof's: an approval means the proof is done but never archive the thread for it, and send new proof after feedback with the same `--reply-to`.
-- If the user answers the proof in this chat instead, act on it and archive the thread the same way.
+- If the user answers the proof in this chat instead, act on it and archive the thread the same way, unless you sent it with `--reply-to`.
 - If you resume work and no answer came, list the threads as section 1 says and act on unread threads whose subject starts with this repository's name and `: `. Runs that Plannotator cannot wake (`claude -p`, `codex exec`, a closed session) get the answer this way.
 
 ## 9. Skip

@@ -15,8 +15,9 @@ import (
 const maxSubjectRunes = 100
 
 // Plannotator posts each proof as one new Plannotator Inbox thread, or as a
-// reply in the thread Send is given. The person answers in the Inbox, and Plannotator hands the answer to the agent
-// session that sent the proof; sigillum never reads it.
+// reply in the thread Send is given. The person answers in the Inbox, and
+// Plannotator hands the answer to the agent session that sent the proof;
+// sigillum never reads it.
 type Plannotator struct {
 	Bin, Project, ProjectPath string
 	Runner                    execx.Runner
