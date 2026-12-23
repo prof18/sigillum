@@ -8,10 +8,13 @@ import (
 
 // TestMain clears the desktop app's session marker so every test in this
 // package behaves the same whether or not it happens to be run from inside a
-// scheduled session, where the hooks now bail out early.
+// scheduled session, where the hooks now bail out early. It clears
+// SIGILLUM_DEFER_PROOF for the same reason: a session that defers proof can
+// run these tests.
 func TestMain(m *testing.M) {
 	_ = os.Unsetenv("CLAUDE_CODE_HOST_SESSION_ID")
 	_ = os.Unsetenv("CLAUDE_CODE_HOST_SCHEDULED_RUN")
+	_ = os.Unsetenv("SIGILLUM_DEFER_PROOF")
 	os.Exit(m.Run())
 }
 

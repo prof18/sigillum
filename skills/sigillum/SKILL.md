@@ -87,3 +87,4 @@ Use the capture to check your own work before the user sees it.
 - Run `sigillum skip "<reason>"` when the change is not visible, or when capture is impossible and fixing that is outside the task.
 - When the repository has no user interface at all (a CLI, a library, a server, infrastructure, a docs or notes repository), run `sigillum skip --no-ui "<reason>"` instead: sigillum then stops asking for proof in this repository. Do not use it for an app whose current change merely happens to be invisible.
 - If a repository marked with `--no-ui` later gets a user interface, run `sigillum ui on` so the hooks ask for proof again.
+- When `SIGILLUM_DEFER_PROOF=1` is set in your environment, the stop hook does not ask you for proof: whoever started your session decides when it is due. Send proof as soon as they ask for it, and do not run `sigillum skip` only because the hook stayed silent.

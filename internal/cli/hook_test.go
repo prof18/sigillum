@@ -179,6 +179,33 @@ func TestHookFlow(t *testing.T) {
 	}
 }
 
+// A launcher that sets SIGILLUM_DEFER_PROOF=1 takes over asking for proof:
+// the stop hook lets every stop through and remembers nothing, so the same
+// change still blocks in a session without the variable.
+func TestHookDeferProofNeverBlocks(t *testing.T) {
+	repo := gitInit(t)
+	d := hookDeps(t, "")
+	args := []string{"--agent", "claude", "--session-id", "s1", "--cwd", repo}
+	stop := func() bool { return blocks(t, hookRun(t, d, "", append([]string{"stop"}, args...)...)) }
+
+	hookRun(t, d, "", append([]string{"session-start"}, args...)...)
+	edit(t, repo, "a.txt", "a")
+
+	t.Setenv("SIGILLUM_DEFER_PROOF", "1")
+	if stop() {
+		t.Fatal("blocked a session that defers proof")
+	}
+	log, _ := os.ReadFile(d.Paths.Log())
+	if !strings.Contains(string(log), "hook-deferred") {
+		t.Fatalf("log = %s", log)
+	}
+
+	t.Setenv("SIGILLUM_DEFER_PROOF", "0")
+	if !stop() {
+		t.Fatal("a value other than 1 deferred proof")
+	}
+}
+
 func TestSkipClears(t *testing.T) {
 	repo := gitInit(t)
 	d := hookDeps(t, "")

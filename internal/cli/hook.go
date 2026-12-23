@@ -26,6 +26,11 @@ import (
 // answers instead of being killed.
 const hookDeadline = 12 * time.Second
 
+// EnvDeferProof names the environment variable that the launcher of an agent
+// session sets to "1" so that the stop hook never asks that session for
+// proof: the launcher asks for it when the work is ready to be looked at.
+const EnvDeferProof = "SIGILLUM_DEFER_PROOF"
+
 func newHook(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook",
@@ -88,6 +93,12 @@ func runHook(ctx context.Context, d Deps, event, agent, sessionID, cwd string) (
 		if event == "session-start" {
 			logfile.Event(d.Paths.Log(), d.Now(), "hook-unattended", "event", event, "agent", agent, "task", task)
 		}
+		return "", nil
+	}
+	// The launcher of this session asks for proof itself. session-start still
+	// records the baseline and prompt still cancels waits; only stop gives way.
+	if event == "stop" && d.getenv(EnvDeferProof) == "1" {
+		logfile.Event(d.Paths.Log(), d.Now(), "hook-deferred", "event", event, "agent", agent)
 		return "", nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, hookDeadline)

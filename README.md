@@ -175,6 +175,8 @@ When an agent tries to finish a task that changed files, the stop hook blocks it
 
 In a repository with no user interface (a CLI, a library or a server), the agent runs `sigillum skip --no-ui "<reason>"` once. The hooks then stop asking in that repository. `sigillum ui on` turns them back on.
 
+A tool that launches agent sessions and checks their work itself can set `SIGILLUM_DEFER_PROOF=1` in a session's environment. The stop hook then never blocks that session, and the launcher asks the agent for proof when the work is ready. Only the value `1` turns this on. `sigillum send`, `sigillum skip` and `sigillum wait` work as usual.
+
 ### Waiting for your reply
 
 With the hermes and telegram backends, after the agent sends proof, it runs `sigillum wait`. If it skips the wait, the stop hook asks for it once. Claude Code runs the wait as a background command with `--background`, for up to `background_wait_timeout` (at most 115 minutes). Codex and Pi wait in the foreground for `wait_timeout`.
